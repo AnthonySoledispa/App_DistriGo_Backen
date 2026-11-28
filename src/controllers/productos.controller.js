@@ -135,7 +135,7 @@ async function eliminar(req, res) {
   const id = idDeRuta(req);
   await obtenerOFallar(id);
   const conMovimientos = () => new HttpError(409, 'PRODUCTO_CON_MOVIMIENTOS',
-    'El producto tiene movimientos de inventario; solo puede desactivarse.');
+    'El producto tiene movimientos o pedidos; solo puede desactivarse.');
   if (await Producto.tieneMovimientos(id)) throw conMovimientos();
   try {
     await Producto.eliminar(id);

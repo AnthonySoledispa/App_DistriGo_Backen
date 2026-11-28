@@ -184,6 +184,8 @@ async function obtenerStockVendible(conexion, productoId, { bloquear = false } =
     stock_actual: p.stock_actual,
     stock_vendible: p.stock_vendible,
     stock_vencido: p.stock_vencido,
+    stock_comprometido: p.stock_comprometido,
+    stock_disponible: p.stock_disponible,
     unidad_abreviatura: p.unidad_abreviatura,
   };
 }

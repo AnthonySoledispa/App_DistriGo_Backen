@@ -9,7 +9,8 @@ const { hoyNegocio } = require('../utils/fechas');
 // El unico parametro (?) de esta consulta es la fecha de hoy del negocio.
 const SQL_BASE = `SELECT t.*,
     (t.stock_actual - t.stock_vendible) AS stock_vencido,
-    (t.stock_vendible <= t.stock_minimo) AS stock_bajo
+    (t.stock_vendible <= t.stock_minimo) AS stock_bajo,
+    GREATEST(t.stock_vendible - t.stock_comprometido, 0) AS stock_disponible
   FROM (
     SELECT p.id, p.nombre, p.sku, p.descripcion,
       p.categoria_id, c.nombre AS categoria_nombre, c.controla_lotes,
@@ -19,8 +20,11 @@ const SQL_BASE = `SELECT t.*,
         THEN COALESCE((SELECT SUM(l.cantidad_disponible) FROM lotes l
                        WHERE l.producto_id = p.id AND l.fecha_caducidad >= ?), 0)
         ELSE p.stock_actual END AS stock_vendible,
+      COALESCE((SELECT SUM(d.cantidad) FROM pedido_detalle d JOIN pedidos pe ON pe.id = d.pedido_id
+                WHERE d.producto_id = p.id AND pe.estado = 'pendiente'), 0) AS stock_comprometido,
       p.stock_minimo, p.estado,
-      EXISTS(SELECT 1 FROM movimientos_inventario m WHERE m.producto_id = p.id) AS tiene_movimientos,
+      (EXISTS(SELECT 1 FROM movimientos_inventario m WHERE m.producto_id = p.id)
+        OR EXISTS(SELECT 1 FROM pedido_detalle pd WHERE pd.producto_id = p.id)) AS tiene_movimientos,
       p.creado_por, p.creado_en, p.actualizado_en
     FROM productos p
     JOIN categorias c ON c.id = p.categoria_id
@@ -45,6 +49,8 @@ function mapear(f) {
     stock_actual: f.stock_actual,
     stock_vendible: f.stock_vendible,
     stock_vencido: f.stock_vencido,
+    stock_comprometido: Number(f.stock_comprometido),
+    stock_disponible: Number(f.stock_disponible),
     stock_minimo: f.stock_minimo,
     stock_bajo: Boolean(f.stock_bajo),
     estado: f.estado,
@@ -126,11 +132,12 @@ async function eliminar(id, conexion) {
   return r.affectedRows;
 }
 
-/** true si el producto tiene movimientos o lotes. */
+/** true si el producto tiene movimientos, lotes o aparece en algun pedido. */
 async function tieneMovimientos(id, conexion) {
   const f = await ejecutar(conexion,
     `SELECT (EXISTS(SELECT 1 FROM movimientos_inventario WHERE producto_id = ?)
-          OR EXISTS(SELECT 1 FROM lotes WHERE producto_id = ?)) AS tiene`, [id, id]);
+          OR EXISTS(SELECT 1 FROM lotes WHERE producto_id = ?)
+          OR EXISTS(SELECT 1 FROM pedido_detalle WHERE producto_id = ?)) AS tiene`, [id, id, id]);
   return Boolean(f[0].tiene);
 }
 
