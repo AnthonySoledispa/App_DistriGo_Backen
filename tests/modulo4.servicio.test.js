@@ -21,7 +21,6 @@ let unidadEntera;
 let unidadDecimal;
 let categoria;
 let categoriaLotes;
-let t6Listo = false;
 
 const unico = (e) => `${MARCA} ${e} ${++contador}`;
 
@@ -79,13 +78,6 @@ describe('Modulo 4 (T5): servicio de pedidos', () => {
       [unico('UnidadD'), abre()])).insertId;
     categoria = (await query('INSERT INTO categorias (nombre) VALUES (?)', [unico('Categoria')])).insertId;
     categoriaLotes = (await query('INSERT INTO categorias (nombre, controla_lotes) VALUES (?, 1)', [unico('CategoriaL')])).insertId;
-
-    // Detecta si saldosPendientes ya usa pedidos reales (T6).
-    const c = await nuevoCliente({ limite: 100 });
-    await query(
-      "INSERT INTO pedidos (cliente_id, tipo_pago, total, fecha_pedido, creado_por) VALUES (?, 'credito', 10, '2030-01-01', ?)",
-      [c, adminId]);
-    t6Listo = (await obtenerEstadoCredito(null, c)).saldo_pendiente === 10;
   });
 
   after(async () => {
@@ -196,8 +188,7 @@ describe('Modulo 4 (T5): servicio de pedidos', () => {
     assert.deepEqual(await conteos(), antes);
   });
 
-  test('P4-10 limite 100: 60 ok y luego 50 -> 409; saldo 60', async (t) => {
-    if (!t6Listo) { t.skip('Requiere T6 (saldosPendientes real)'); return; }
+  test('P4-10 limite 100: 60 ok y luego 50 -> 409; saldo 60', async () => {
     const cli = await nuevoCliente({ limite: 100 });
     const p = await nuevoProducto({ stock: 100, precio: 10 });
     await crear(cli, 'credito', [{ producto_id: p, cantidad: 6 }]);
@@ -225,7 +216,7 @@ describe('Modulo 4 (T5): servicio de pedidos', () => {
     assert.equal(c.historial[1].estado_nuevo, 'cancelado');
     assert.equal(c.historial[1].motivo, 'Cliente desistio');
     assert.equal(c.historial[1].usuario_id, adminId);
-    if (t6Listo) assert.equal((await obtenerEstadoCredito(null, cli)).saldo_pendiente, 0);
+    assert.equal((await obtenerEstadoCredito(null, cli)).saldo_pendiente, 0);
   });
 
   test('cancelar sin motivo: 400 VALIDACION en motivo y el pedido sigue pendiente', async () => {
@@ -280,8 +271,7 @@ describe('Modulo 4 (T5): servicio de pedidos', () => {
     assert.equal((await disponibleDe(p)).stock_comprometido, 6);
   });
 
-  test('P4-16 dos creditos simultaneos que juntos superan el limite: uno 201 y otro 409', async (t) => {
-    if (!t6Listo) { t.skip('Requiere T6 (saldosPendientes real)'); return; }
+  test('P4-16 dos creditos simultaneos que juntos superan el limite: uno 201 y otro 409', async () => {
     const cli = await nuevoCliente({ limite: 100 });
     const p1 = await nuevoProducto({ stock: 100, precio: 10 });
     const p2 = await nuevoProducto({ stock: 100, precio: 10 });
@@ -322,6 +312,18 @@ describe('Modulo 4 (T5): servicio de pedidos', () => {
     const e = await falla(crear(cli, 'contado', [{ producto_id: dec, cantidad: 1.5 }, { producto_id: entera, cantidad: 1.5 }]),
       400, 'VALIDACION');
     assert.equal(e.errores[0].campo, 'lineas[1].cantidad');
+    assert.deepEqual(await conteos(), antes);
+  });
+
+  test('total redondeado a 0,00 (0,001 x 4,99): 400 VALIDACION en lineas, en contado y en credito, sin filas', async () => {
+    const cli = await nuevoCliente({ limite: 100 });
+    const p = await nuevoProducto({ decimal: true, stock: 10, precio: 4.99 });
+    const antes = await conteos();
+    for (const tipo of ['contado', 'credito']) {
+      const e = await falla(crear(cli, tipo, [{ producto_id: p, cantidad: 0.001 }]), 400, 'VALIDACION');
+      assert.equal(e.errores[0].campo, 'lineas');
+      assert.equal(e.errores[0].mensaje, 'El total del pedido debe ser mayor que cero.');
+    }
     assert.deepEqual(await conteos(), antes);
   });
 

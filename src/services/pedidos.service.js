@@ -145,6 +145,11 @@ async function crearPedido(usuarioId, datos) {
       return { ...l, precio, subtotal: subtotalLinea(l.cantidad, precio) };
     });
     const total = totalPedido(calculadas.map((l) => l.subtotal));
+    // Una cantidad minima de un producto barato puede redondear a 0,00 (CHECK total > 0 en la BD).
+    if (total <= 0) {
+      const m = 'El total del pedido debe ser mayor que cero.';
+      throw new HttpError(400, 'VALIDACION', m, [{ campo: 'lineas', mensaje: m }]);
+    }
     if (total > MAX_TOTAL) {
       const m = 'El total del pedido supera el máximo permitido.';
       throw new HttpError(400, 'VALIDACION', m, [{ campo: 'lineas', mensaje: m }]);
