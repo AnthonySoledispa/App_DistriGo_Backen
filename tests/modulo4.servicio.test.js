@@ -1,7 +1,7 @@
 'use strict';
 // Pruebas del servicio de pedidos (Modulo 4, T5) llamandolo directamente (sin HTTP).
 // Requiere BD con scripts 00 a 04 y TEST_ADMIN_CORREO en .env. Los datos llevan la marca T<EJECUCION> y se borran al final.
-// Las pruebas de saldo de credito (P4-10, P4-16) requieren T6 (saldosPendientes real) y se omiten mientras sea un stub.
+
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
