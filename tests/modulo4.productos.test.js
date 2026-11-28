@@ -193,7 +193,7 @@ describe('Modulo 4 (T3): productos con stock comprometido y disponible', () => {
     assert.equal(lista.find((x) => x.id === p.id).stock_disponible, 0);
   });
 
-  test('P4-T3-05 producto solo en pedido_detalle: DELETE 409 PRODUCTO_CON_MOVIMIENTOS y tiene_movimientos', async () => {
+  test('P4-T3-05 (P4-27) producto solo en pedido_detalle: DELETE 409 PRODUCTO_CON_MOVIMIENTOS y tiene_movimientos', async () => {
     const p = await crearProductoConStock(0);
     assert.equal((await verProducto(p.id)).tiene_movimientos, false);
     await insertarPedido(p.id, 1, 'cancelado');
