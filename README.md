@@ -16,7 +16,8 @@ Scripts en `database/`, ejecutados con root: `00_usuario_bd.sql`, `01_schema_mod
 
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
 
-Script `scripts/limpiar-datos-e2e.js`. En una sola transaccion borra, en este orden, `clientes` y `rutas` cuyo nombre empiece por `E2E `, `movimientos_inventario`, `lotes`,
+Script `scripts/limpiar-datos-e2e.js`. En una sola transaccion borra, en este orden, `pedido_estados`, `pedido_detalle` y `pedidos`
+de los pedidos de una tienda `E2E ` o que tengan alguna linea con un producto E2E, despues `clientes` y `rutas` cuyo nombre empiece por `E2E `, `movimientos_inventario`, `lotes`,
 `productos`, `categorias` y `unidades_medida` cuyo producto, categoria o unidad tenga un nombre que empiece por `E2E `.
 No toca `usuarios`. Imprime solo los conteos borrados por tabla y sale con codigo 0 si todo va bien o 1 si falla
 (la transaccion se revierte). Usa la conexion de `.env`. Pensado para el `globalTeardown` de Playwright del panel;

@@ -14,6 +14,7 @@ const RAIZ = path.join(__dirname, '..');
 require('dotenv').config({ path: path.join(RAIZ, '.env'), quiet: true });
 
 const { pool } = require('../src/config/db');
+const { limpiar } = require('../scripts/limpiar-datos-e2e');
 
 const PUERTO = 3106;
 const BASE = `http://127.0.0.1:${PUERTO}/api`;
@@ -359,6 +360,35 @@ describe('Modulo 4: endpoints de pedidos', () => {
     fallo(await api('DELETE', `/pedidos/${d.id}`), 404, 'ENDPOINT_NO_ENCONTRADO');
     fallo(await api('DELETE', '/pedidos'), 404, 'ENDPOINT_NO_ENCONTRADO');
     assert.equal(exito(await api('GET', `/pedidos/${d.id}`), 200).estado, 'pendiente');
+  });
+
+  test('P4-32 la limpieza E2E borra los pedidos E2E y nada mas', async () => {
+    const sufijo = crypto.randomBytes(3).toString('hex');
+    const normal = await nuevoProducto({ stock: 50 });
+    const [rp] = await bd.query(
+      'INSERT INTO productos (nombre, categoria_id, unidad_id, precio_venta, stock_actual, estado) VALUES (?, ?, ?, ?, ?, ?)',
+      [`E2E Producto ${sufijo}`, categoria, unidadEntera, 1.5, 50, 'activo']);
+    const productoE2E = rp.insertId;
+    const tiendaE2E = exito(await api('POST', '/clientes', { cuerpo: cuerpoCliente({ nombre: `E2E Tienda ${sufijo}` }) }), 201);
+    const propia = await crearCliente();
+    const pedTiendaE2E = exito(await crearPedidoApi(tiendaE2E.id, 'contado', [{ producto_id: normal, cantidad: 1 }]), 201);
+    const pedProductoE2E = exito(await crearPedidoApi(propia.id, 'contado', [{ producto_id: productoE2E, cantidad: 1 }]), 201);
+    const pedPropio = exito(await crearPedidoApi(propia.id, 'credito', [{ producto_id: normal, cantidad: 2 }]), 201);
+    exito(await api('PATCH', `/pedidos/${pedTiendaE2E.id}/cancelar`, { cuerpo: { motivo: 'Prueba de limpieza' } }), 200);
+
+    const r = await limpiar();
+    assert.ok(r.pedidos >= 2, JSON.stringify(r));
+    assert.ok(r.pedido_detalle >= 2, JSON.stringify(r));
+    assert.ok(r.pedido_estados >= 3, JSON.stringify(r));
+    fallo(await api('GET', `/pedidos/${pedTiendaE2E.id}`), 404, 'PEDIDO_NO_ENCONTRADO');
+    fallo(await api('GET', `/pedidos/${pedProductoE2E.id}`), 404, 'PEDIDO_NO_ENCONTRADO');
+    fallo(await api('GET', `/clientes/${tiendaE2E.id}`), 404, 'CLIENTE_NO_ENCONTRADO');
+    fallo(await api('GET', `/productos/${productoE2E}`), 404, 'PRODUCTO_NO_ENCONTRADO');
+    const sigue = exito(await api('GET', `/pedidos/${pedPropio.id}`), 200);
+    assert.equal(sigue.lineas.length, 1);
+    assert.equal(sigue.historial.length, 1);
+    exito(await api('GET', `/clientes/${propia.id}`), 200);
+    exito(await api('GET', `/productos/${normal}`), 200);
   });
 
   test('P4-31 GET /pedidos y GET /productos responden en menos de 3 s', async () => {
