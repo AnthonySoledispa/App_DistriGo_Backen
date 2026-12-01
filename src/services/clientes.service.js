@@ -4,14 +4,17 @@
 const HttpError = require('../utils/HttpError');
 const { calcularCredito, aCentavos } = require('../utils/credito');
 const Cliente = require('../models/cliente.model');
+const Pedido = require('../models/pedido.model');
 
 /**
- * Saldo pendiente por cliente: Map<id, number>.
- * Hoy devuelve 0 para todos (no existen pedidos ni pagos). Debe seguir resolviendo todos los ids en una sola consulta.
+ * Saldo pendiente por cliente: Map<id, number>. Una sola consulta para todos los ids.
+ * Saldo = suma de pedidos a credito no cancelados. El Modulo 6 resta aqui los pagos aplicados.
  */
-async function saldosPendientes(_conexion, clienteIds) {
+async function saldosPendientes(conexion, clienteIds) {
   const mapa = new Map();
-  for (const id of clienteIds) mapa.set(id, 0);
+  if (!clienteIds || clienteIds.length === 0) return mapa;
+  const reales = await Pedido.saldosCredito(clienteIds, conexion);
+  for (const id of clienteIds) mapa.set(id, reales.get(id) ?? 0);
   return mapa;
 }
 
@@ -71,12 +74,13 @@ async function validarCreditoParaPedido(conexion, clienteId, monto) {
 }
 
 /**
- * Historial de compras de una tienda (RF-24). Contrato de cada item:
- * { pedido_id, numero, fecha, estado, tipo_pago: 'contado'|'credito', total, saldo }, orden fecha DESC, pedido_id DESC.
- * Hasta el Modulo 4 no hay pedidos: devuelve lista vacia.
+ * Historial de compras de una tienda (RF-24). Cada item:
+ * { pedido_id, numero, fecha (creado_en), estado, tipo_pago, total, saldo }, orden creado_en DESC, id DESC.
+ * Incluye cancelados (saldo 0). desde/hasta filtran por fecha_pedido.
  */
-async function historialCompras(_conexion, _clienteId, { pagina = 1, limite = 20 } = {}) {
-  return { items: [], total: 0, pagina, limite };
+async function historialCompras(conexion, clienteId, { desde, hasta, pagina = 1, limite = 20 } = {}) {
+  const r = await Pedido.listarPorCliente(clienteId, { desde, hasta, pagina, limite }, conexion);
+  return { items: r.items, total: r.total, pagina, limite };
 }
 
 module.exports = { saldosPendientes, adjuntarCredito, obtenerEstadoCredito, validarCreditoParaPedido, historialCompras };
