@@ -86,4 +86,4 @@ async function bloquearPorId(id, conexion) {
   return f[0] ?? null;
 }
 
-module.exports = { contarAsignacionesDesde, bloquearPorId, listar, buscarPorId, buscarDuplicado, crear, actualizar, cambiarEstado, contarClientesActivos };
+module.exports = { diasDesdeBD, contarAsignacionesDesde, bloquearPorId, listar, buscarPorId, buscarDuplicado, crear, actualizar, cambiarEstado, contarClientesActivos };
