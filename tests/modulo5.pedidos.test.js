@@ -14,7 +14,36 @@ const { hoyNegocio, sumarDias } = require('../src/utils/fechas');
 const Pedido = require('../src/models/pedido.model');
 const { obtenerDetalle, cambiarEstado } = require('../src/services/pedidos.service');
 
-const MARCA = `T${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
+// La marca lleva una etiqueta fija de esta suite: asi `before` puede borrar lo que haya dejado una ejecucion
+// interrumpida (proceso cortado antes de `after`), sin tocar datos de otras suites ni datos reales.
+const ETIQUETA = 'M5PED';
+const MARCA = `T${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}-${ETIQUETA}`;
+const PATRON_SUITE = `T%-${ETIQUETA} %`;
+
+/**
+ * Borra todo lo creado por esta suite que coincida con `patron` (LIKE), en orden de FK. Cada paso se intenta aunque
+ * falle uno anterior; al final lanza el primer error, para que la prueba lo muestre sin dejar el resto sin limpiar.
+ */
+async function limpiarDatos(patron) {
+  const ped = '(SELECT id FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?))';
+  const pasos = [
+    [`DELETE FROM movimientos_inventario WHERE referencia_id IN ${ped}`, [patron]],
+    [`DELETE FROM pedido_estados WHERE pedido_id IN ${ped}`, [patron]],
+    [`DELETE FROM pedido_detalle WHERE pedido_id IN ${ped}`, [patron]],
+    ['DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [patron]],
+    ['DELETE FROM asignaciones_ruta WHERE ruta_id IN (SELECT id FROM rutas WHERE nombre LIKE ?)', [patron]],
+    ['DELETE FROM clientes WHERE nombre LIKE ?', [patron]],
+    ['DELETE FROM rutas WHERE nombre LIKE ?', [patron]],
+    ['DELETE FROM productos WHERE nombre LIKE ?', [patron]],
+    ['DELETE FROM categorias WHERE nombre LIKE ?', [patron]],
+    ['DELETE FROM unidades_medida WHERE nombre LIKE ?', [patron]],
+  ];
+  let primerError = null;
+  for (const [sql, params] of pasos) {
+    try { await query(sql, params); } catch (err) { primerError ??= err; }
+  }
+  if (primerError) throw primerError;
+}
 let contador = 0;
 let adminId; let repartidorId; let unidadId; let categoriaId; let productoId;
 const unico = (e) => `${MARCA} ${e} ${++contador}`;
@@ -53,6 +82,8 @@ async function pedidoEn(fecha, estado, { repId = repartidorId, clienteNombre, ru
 describe('Modulo 5 B5: modelo y detalle de pedidos con despacho', () => {
   before(async () => {
     assert.ok(process.env.TEST_ADMIN_CORREO && process.env.TEST_REPARTIDOR_CORREO, 'Faltan TEST_ADMIN_* / TEST_REPARTIDOR_* en .env');
+    // Restos de una ejecucion anterior de ESTA suite que se corto antes de `after`.
+    await limpiarDatos(PATRON_SUITE);
     adminId = (await query('SELECT id FROM usuarios WHERE correo = ? LIMIT 1', [process.env.TEST_ADMIN_CORREO]))[0].id;
     repartidorId = (await query('SELECT id FROM usuarios WHERE correo = ? LIMIT 1', [process.env.TEST_REPARTIDOR_CORREO]))[0].id;
     unidadId = (await query('INSERT INTO unidades_medida (nombre, abreviatura, permite_decimales) VALUES (?, ?, 1)',
@@ -62,19 +93,10 @@ describe('Modulo 5 B5: modelo y detalle de pedidos con despacho', () => {
       [unico('Producto'), categoriaId, unidadId])).insertId;
   });
 
+  // node:test ejecuta `after` aunque fallen las pruebas; si el proceso se corta antes, lo limpia el `before` siguiente.
   after(async () => {
     try {
-      const marca = `${MARCA}%`;
-      const ped = '(SELECT id FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?))';
-      await query(`DELETE FROM pedido_estados WHERE pedido_id IN ${ped}`, [marca]);
-      await query(`DELETE FROM pedido_detalle WHERE pedido_id IN ${ped}`, [marca]);
-      await query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [marca]);
-      await query('DELETE FROM asignaciones_ruta WHERE ruta_id IN (SELECT id FROM rutas WHERE nombre LIKE ?)', [marca]);
-      await query('DELETE FROM clientes WHERE nombre LIKE ?', [marca]);
-      await query('DELETE FROM rutas WHERE nombre LIKE ?', [marca]);
-      await query('DELETE FROM productos WHERE nombre LIKE ?', [marca]);
-      await query('DELETE FROM categorias WHERE nombre LIKE ?', [marca]);
-      await query('DELETE FROM unidades_medida WHERE nombre LIKE ?', [marca]);
+      await limpiarDatos(`${MARCA}%`);
     } finally {
       await pool.end();
     }
