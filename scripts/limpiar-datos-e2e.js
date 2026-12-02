@@ -1,8 +1,12 @@
 'use strict';
 // Borra los datos de las pruebas E2E del panel (producto, categoria o unidad cuyo nombre empieza por "E2E ")
-// en una sola transaccion. Orden: pedido_estados, pedido_detalle, pedidos, clientes, rutas, movimientos_inventario,
-// lotes, productos, categorias, unidades_medida. Los pedidos borrados son los de una tienda "E2E " o los que tengan
-// alguna linea con un producto E2E (las FK RESTRICT impedirian borrar esa tienda o ese producto).
+// en una sola transaccion. Orden: movimientos_inventario de pedidos E2E, pedido_estados, pedido_detalle, pedidos,
+// asignaciones_ruta de rutas E2E, clientes, rutas, movimientos_inventario/lotes/productos E2E, categorias, unidades_medida.
+// Los pedidos borrados son los de una tienda "E2E " o los que tengan alguna linea con un producto E2E (las FK RESTRICT
+// impedirian borrar esa tienda o ese producto). Los movimientos de esos pedidos se borran antes (FK referencia_id).
+// LIMITACION: si un pedido E2E despachado tiene movimientos de un producto NO E2E (tienda E2E con producto real), esos
+// movimientos se borran pero el stock de ese producto real NO se restaura: la limpieza esta pensada para datos E2E.
+// Una asignacion de ruta E2E con pedidos reales: esos pedidos quedan con asignacion_id NULL.
 // NO toca la tabla usuarios. Imprime solo los conteos borrados por tabla.
 // Codigo de salida: 0 si todo va bien, 1 si falla (la transaccion se revierte).
 const { pool, conTransaccion } = require('../src/config/db');
@@ -15,7 +19,7 @@ const PARAMS_PRODUCTO = [PATRON, PATRON, PATRON];
 async function limpiar() {
   return conTransaccion(async (c) => {
     const ejecutar = async (sql, params) => (await c.execute(sql, params))[0].affectedRows;
-    const conteos = { pedido_estados: 0, pedido_detalle: 0, pedidos: 0 };
+    const conteos = { movimientos_de_pedidos: 0, pedido_estados: 0, pedido_detalle: 0, pedidos: 0 };
     // Pedidos E2E: de una tienda E2E o con alguna linea de un producto E2E. Se leen primero los ids para no
     // referenciar en una subconsulta la misma tabla que se borra.
     const [filas] = await c.execute(
@@ -26,10 +30,18 @@ async function limpiar() {
     const pedidos = filas.map((f) => f.id);
     if (pedidos.length) {
       const marcas = pedidos.map(() => '?').join(', ');
+      conteos.movimientos_de_pedidos = await ejecutar(
+        `DELETE FROM movimientos_inventario WHERE referencia_tipo = 'pedido' AND referencia_id IN (${marcas})`, pedidos);
       conteos.pedido_estados = await ejecutar(`DELETE FROM pedido_estados WHERE pedido_id IN (${marcas})`, pedidos);
       conteos.pedido_detalle = await ejecutar(`DELETE FROM pedido_detalle WHERE pedido_id IN (${marcas})`, pedidos);
       conteos.pedidos = await ejecutar(`DELETE FROM pedidos WHERE id IN (${marcas})`, pedidos);
     }
+    // Asignaciones de rutas E2E (los pedidos E2E ya no existen; un pedido real asignado queda sin asignacion).
+    await ejecutar(
+      'UPDATE pedidos pe JOIN asignaciones_ruta a ON a.id = pe.asignacion_id JOIN rutas r ON r.id = a.ruta_id SET pe.asignacion_id = NULL WHERE r.nombre LIKE ?',
+      [PATRON]);
+    conteos.asignaciones_ruta = await ejecutar(
+      'DELETE a FROM asignaciones_ruta a JOIN rutas r ON r.id = a.ruta_id WHERE r.nombre LIKE ?', [PATRON]);
     conteos.clientes = await ejecutar('DELETE FROM clientes WHERE nombre LIKE ?', [PATRON]);
     // Una tienda real asignada a una ruta E2E no debe abortar la limpieza (FK RESTRICT): queda sin ruta.
     await ejecutar('UPDATE clientes c JOIN rutas r ON r.id = c.ruta_id SET c.ruta_id = NULL WHERE r.nombre LIKE ?', [PATRON]);
