@@ -1,6 +1,7 @@
 'use strict';
 // Validadores puros del Modulo 3 (sin acceso a BD).
 const I = require('./validacionesInventario');
+const { validarDiasVisita } = require('./validacionesDespachos');
 const { normalizarTelefono } = require('./telefono');
 const { validarCampos } = I;
 // validarCampos ya existe en validacionesInventario (se reutiliza).
@@ -24,7 +25,7 @@ const validarNombreRuta = (v) => I.texto(v, { min: 2, max: 80, etiqueta: 'El nom
 const validarDescripcion = (v) => I.textoOpcional(v, { max: 255, etiqueta: 'La descripcion' });
 
 const validarCamposRuta = (cuerpo, { parcial }) => validarCampos(cuerpo, {
-  nombre: validarNombreRuta, descripcion: validarDescripcion,
+  nombre: validarNombreRuta, descripcion: validarDescripcion, dias_visita: validarDiasVisita,
 }, { parcial, requeridos: ['nombre'] });
 
 const validarCamposCliente = (cuerpo, { parcial }) => validarCampos(cuerpo, {

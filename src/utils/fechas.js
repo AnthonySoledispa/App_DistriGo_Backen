@@ -42,4 +42,13 @@ function diasEntre(a, b) {
   return Math.round((t(b) - t(a)) / 86400000);
 }
 
-module.exports = { esFechaISO, validarFechaISO, hoyNegocio, sumarDias, diasEntre };
+const NOMBRES_DIA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+
+/** Dia de la semana ('lunes'...'domingo') de una fecha ISO, calculado en UTC. null si la fecha no es valida. */
+function diaSemana(iso) {
+  if (!esFechaISO(iso)) return null;
+  const m = REGEX_ISO.exec(iso);
+  return NOMBRES_DIA[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()];
+}
+
+module.exports = { esFechaISO, validarFechaISO, hoyNegocio, sumarDias, diasEntre, diaSemana };
