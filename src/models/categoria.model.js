@@ -4,7 +4,8 @@ const { patronLike } = require('../utils/sql');
 
 const SELECT_CATEGORIA = `SELECT c.id, c.nombre, c.descripcion, c.controla_lotes, c.estado,
   (SELECT COUNT(*) FROM productos p WHERE p.categoria_id = c.id) AS total_productos,
-  EXISTS(SELECT 1 FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.categoria_id = c.id) AS tiene_movimientos,
+  (EXISTS(SELECT 1 FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.categoria_id = c.id)
+    OR EXISTS(SELECT 1 FROM pedido_detalle pd JOIN productos p ON p.id = pd.producto_id WHERE p.categoria_id = c.id)) AS tiene_movimientos,
   c.creado_en, c.actualizado_en
   FROM categorias c`;
 

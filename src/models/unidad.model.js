@@ -4,7 +4,8 @@ const { patronLike } = require('../utils/sql');
 
 const SELECT_UNIDAD = `SELECT u.id, u.nombre, u.abreviatura, u.permite_decimales, u.estado,
   (SELECT COUNT(*) FROM productos p WHERE p.unidad_id = u.id) AS total_productos,
-  EXISTS(SELECT 1 FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.unidad_id = u.id) AS tiene_movimientos,
+  (EXISTS(SELECT 1 FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.unidad_id = u.id)
+    OR EXISTS(SELECT 1 FROM pedido_detalle pd JOIN productos p ON p.id = pd.producto_id WHERE p.unidad_id = u.id)) AS tiene_movimientos,
   u.creado_en, u.actualizado_en
   FROM unidades_medida u`;
 

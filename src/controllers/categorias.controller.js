@@ -50,7 +50,7 @@ async function actualizar(req, res) {
   if (datos.nombre !== undefined && (await Categoria.buscarDuplicado(datos.nombre, id))) throw duplicada();
   if (datos.controla_lotes !== undefined && datos.controla_lotes !== actual.controla_lotes && actual.tiene_movimientos) {
     throw new HttpError(409, 'CAMBIO_LOTES_NO_PERMITIDO',
-      'No se puede cambiar el control de lotes: hay productos de esta categoria con movimientos de inventario.');
+      'No se puede cambiar el control de lotes: hay productos de esta categoria con movimientos de inventario o pedidos.');
   }
   try {
     await Categoria.actualizar(id, datos);

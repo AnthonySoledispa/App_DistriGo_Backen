@@ -53,7 +53,7 @@ async function actualizar(req, res) {
   if (datos.permite_decimales !== undefined && datos.permite_decimales !== actual.permite_decimales
     && actual.tiene_movimientos) {
     throw new HttpError(409, 'CAMBIO_NO_PERMITIDO',
-      'No se puede cambiar si la unidad admite decimales: hay productos con movimientos de inventario.');
+      'No se puede cambiar si la unidad admite decimales: hay productos con movimientos de inventario o pedidos.');
   }
   try {
     await Unidad.actualizar(id, datos);
