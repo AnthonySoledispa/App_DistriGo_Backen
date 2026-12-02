@@ -4,10 +4,18 @@ const { ejecutar } = require('../config/db');
 // fecha_pedido (DATE) llega como 'YYYY-MM-DD' (dateStrings del pool); creado_en/actualizado_en (DATETIME) llegan como Date UTC.
 const SELECT_DETALLE = `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, c.estado AS cliente_estado,
     p.tipo_pago, p.estado, p.total, p.observacion, p.fecha_pedido, p.creado_por,
-    us.nombre AS creado_por_nombre, p.creado_en, p.actualizado_en
+    us.nombre AS creado_por_nombre, p.creado_en, p.actualizado_en,
+    p.asignacion_id, p.despachado_en, p.entregado_en,
+    a.ruta_id AS asignacion_ruta_id, ra.nombre AS asignacion_ruta_nombre,
+    a.repartidor_id, rep.nombre AS repartidor_nombre, a.fecha AS fecha_entrega,
+    c.ruta_id AS ruta_tienda_id, rt.nombre AS ruta_tienda_nombre
   FROM pedidos p
   JOIN clientes c ON c.id = p.cliente_id
-  LEFT JOIN usuarios us ON us.id = p.creado_por`;
+  LEFT JOIN usuarios us ON us.id = p.creado_por
+  LEFT JOIN asignaciones_ruta a ON a.id = p.asignacion_id
+  LEFT JOIN rutas ra ON ra.id = a.ruta_id
+  LEFT JOIN usuarios rep ON rep.id = a.repartidor_id
+  LEFT JOIN rutas rt ON rt.id = c.ruta_id`;
 
 const SELECT_ITEM = `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, p.fecha_pedido, p.estado,
     p.tipo_pago, p.total,
@@ -20,6 +28,11 @@ const SELECT_ITEM = `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, p.fe
 /** 'PED-000123' a partir del id. */
 function formatearNumero(id) {
   return `PED-${String(id).padStart(6, '0')}`;
+}
+
+/** 'NE-000123' (nota de entrega) a partir del id del pedido. */
+function notaNumero(id) {
+  return `NE-${String(id).padStart(6, '0')}`;
 }
 
 function mapear(f) {
@@ -56,6 +69,65 @@ async function bloquear(id, conexion) {
   const f = await ejecutar(conexion,
     'SELECT id, estado, cliente_id, tipo_pago, total FROM pedidos WHERE id = ? LIMIT 1 FOR UPDATE', [id]);
   return f[0] ? { ...f[0], total: Number(f[0].total) } : null;
+}
+
+/**
+ * Bloquea SOLO la fila del pedido (FOR UPDATE; requiere transaccion) y despues lee su asignacion sin bloquearla.
+ * Eleccion: un FOR UPDATE con JOIN tambien bloquearia la fila de la asignacion con un orden implicito; el servicio de
+ * despachos (B6) bloquea la asignacion de forma explicita y en su propio paso (pedido -> asignacion).
+ * Devuelve { id, estado, cliente_id, asignacion_id, repartidor_id, fecha_entrega } o null.
+ */
+async function bloquearConAsignacion(id, conexion) {
+  const f = await ejecutar(conexion,
+    'SELECT id, estado, cliente_id, asignacion_id FROM pedidos WHERE id = ? LIMIT 1 FOR UPDATE', [id]);
+  if (!f[0]) return null;
+  let repartidorId = null; let fechaEntrega = null;
+  if (f[0].asignacion_id !== null) {
+    const a = await ejecutar(conexion, 'SELECT repartidor_id, fecha FROM asignaciones_ruta WHERE id = ? LIMIT 1', [f[0].asignacion_id]);
+    if (a[0]) { repartidorId = a[0].repartidor_id; fechaEntrega = a[0].fecha; }
+  }
+  return { ...f[0], repartidor_id: repartidorId, fecha_entrega: fechaEntrega };
+}
+
+/** Registra el despacho de un pedido pendiente (NOW() en UTC: la sesion fija time_zone '+00:00'). Devuelve filas afectadas. */
+async function registrarDespacho(id, asignacionId, conexion) {
+  const r = await ejecutar(conexion,
+    "UPDATE pedidos SET asignacion_id = ?, despachado_en = NOW() WHERE id = ? AND estado = 'pendiente'", [asignacionId, id]);
+  return r.affectedRows;
+}
+
+/** Registra la entrega de un pedido despachado. Devuelve filas afectadas. */
+async function registrarEntrega(id, conexion) {
+  const r = await ejecutar(conexion,
+    "UPDATE pedidos SET entregado_en = NOW() WHERE id = ? AND estado = 'despachado'", [id]);
+  return r.affectedRows;
+}
+
+/**
+ * Entregas visibles al repartidor (D6): asignaciones suyas de `hoy` (despachado o entregado) y anteriores aun
+ * despachadas (atrasada). `hoy` es 'YYYY-MM-DD' en la zona del negocio. Nunca pendientes, cancelados ni futuros.
+ */
+async function entregasDeRepartidor(repartidorId, hoy, conexion) {
+  const f = await ejecutar(conexion,
+    `SELECT p.id AS pedido_id, c.nombre AS cliente_nombre, c.contacto, c.telefono, c.direccion,
+        ra.nombre AS ruta_nombre, a.fecha AS fecha_entrega, (a.fecha < ?) AS atrasada,
+        p.estado, p.tipo_pago, p.total,
+        (SELECT COUNT(*) FROM pedido_detalle d WHERE d.pedido_id = p.id) AS total_lineas, p.entregado_en
+     FROM pedidos p
+     JOIN asignaciones_ruta a ON a.id = p.asignacion_id
+     JOIN rutas ra ON ra.id = a.ruta_id
+     JOIN clientes c ON c.id = p.cliente_id
+     WHERE a.repartidor_id = ?
+       AND ((a.fecha = ? AND p.estado IN ('despachado','entregado')) OR (a.fecha < ? AND p.estado = 'despachado'))
+     ORDER BY (p.estado = 'despachado') DESC, a.fecha ASC, ra.nombre ASC, c.nombre ASC, p.id ASC`,
+    [hoy, repartidorId, hoy, hoy]);
+  return f.map((x) => ({
+    pedido_id: x.pedido_id, numero: formatearNumero(x.pedido_id), nota_numero: notaNumero(x.pedido_id),
+    cliente_nombre: x.cliente_nombre, contacto: x.contacto, telefono: x.telefono, direccion: x.direccion,
+    ruta_nombre: x.ruta_nombre, fecha_entrega: x.fecha_entrega, atrasada: Boolean(Number(x.atrasada)),
+    estado: x.estado, tipo_pago: x.tipo_pago, total: Number(x.total), total_lineas: Number(x.total_lineas),
+    entregado_en: x.entregado_en,
+  }));
 }
 
 /** Cambio condicional de estado; devuelve las filas afectadas (0 si el estado ya no era `de`). */
@@ -131,6 +203,6 @@ async function saldosCredito(clienteIds, conexion) {
 }
 
 module.exports = {
-  formatearNumero, crear, insertarLinea, buscarPorId, bloquear, actualizarEstado, listar, lineasDe,
+  formatearNumero, notaNumero, bloquearConAsignacion, registrarDespacho, registrarEntrega, entregasDeRepartidor, crear, insertarLinea, buscarPorId, bloquear, actualizarEstado, listar, lineasDe,
   listarPorCliente, saldosCredito,
 };
