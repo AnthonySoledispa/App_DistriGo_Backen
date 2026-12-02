@@ -131,4 +131,123 @@ describe('Modulo 5 B10: catalogo con pedidos', () => {
     // desactivar sigue bloqueado por productos activos
     fallo(await api('PATCH', `/categorias/${cat.id}/estado`, { estado: 'inactivo' }), 409, 'CATEGORIA_EN_USO');
   });
+
+  // Conexion aparte (otra sesion MySQL) para simular un pedido en curso que bloquea el producto.
+  const conexionAparte = () => mysql.createConnection({
+    host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 3306),
+    user: process.env.DB_USUARIO, password: process.env.DB_CONTRASENA, database: process.env.DB_NOMBRE || 'distrigo',
+    timezone: 'Z', decimalNumbers: true,
+  });
+  const pausa = (ms) => new Promise((res) => setTimeout(res, ms));
+
+  /** Comprueba que la promesa sigue pendiente tras ms. */
+  async function sigueEsperando(promesa, ms = 500) {
+    const marca = Symbol('espera');
+    const primero = await Promise.race([promesa, pausa(ms).then(() => marca)]);
+    assert.equal(primero, marca, 'El PUT debia esperar el bloqueo del producto y ya respondio');
+  }
+
+  async function bloqueoConPedidoEnCurso({ recurso, ruta, cuerpo, codigo, campo, valorOriginal }) {
+    const cat = recurso === 'cat' ? await nuevaCat() : null;
+    const uni = recurso === 'uni' ? await nuevaUni() : null;
+    const catP = cat ?? await nuevaCat(); const uniP = uni ?? await nuevaUni();
+    const [p] = await bd.query(
+      'INSERT INTO productos (nombre, categoria_id, unidad_id, precio_venta, stock_actual) VALUES (?, ?, ?, 5, 0)',
+      [unico('Producto'), catP.id, uniP.id]);
+    const [c] = await bd.query('INSERT INTO clientes (nombre, contacto, telefono, direccion) VALUES (?, ?, ?, ?)',
+      [unico('Tienda'), 'Ana', '0991234567', 'Calle 1']);
+    const id = (cat ?? uni).id;
+    const aparte = await conexionAparte();
+    let promesa;
+    try {
+      await aparte.query('SET SESSION innodb_lock_wait_timeout = 30');
+      await aparte.beginTransaction();
+      await aparte.query('SELECT id FROM productos WHERE id = ? FOR UPDATE', [p.insertId]);
+      const [pe] = await aparte.query(
+        "INSERT INTO pedidos (cliente_id, tipo_pago, estado, total, fecha_pedido, creado_por) VALUES (?, 'contado', 'pendiente', 7.50, ?, ?)",
+        [c.insertId, hoyNegocio(), adminId]);
+      await aparte.query('INSERT INTO pedido_detalle (pedido_id, producto_id, cantidad, precio_unitario, subtotal) VALUES (?, ?, 1, 5, 5)',
+        [pe.insertId, p.insertId]);
+      // sin commit: el pedido aun no es visible, el PUT debe quedar esperando el bloqueo del producto
+      promesa = api('PUT', ruta(id), cuerpo);
+      await sigueEsperando(promesa);
+      await aparte.commit();
+      const r = await Promise.race([promesa, pausa(10000).then(() => { throw new Error('El PUT no respondio tras el COMMIT'); })]);
+      fallo(r, 409, codigo);
+      const [filas] = await bd.query(`SELECT ${campo} AS v FROM ${recurso === 'cat' ? 'categorias' : 'unidades_medida'} WHERE id = ?`, [id]);
+      assert.equal(Boolean(filas[0].v), valorOriginal, 'El recurso no debia cambiar');
+    } finally {
+      try { await aparte.rollback(); } catch { /* ya confirmado o caida */ }
+      await aparte.end();
+      if (promesa) await promesa.catch(() => {});
+    }
+  }
+
+  test('P5-31b PUT de lotes espera el bloqueo de un pedido en curso y luego responde 409', { timeout: 40000 }, async () => {
+    await bloqueoConPedidoEnCurso({
+      recurso: 'cat', ruta: (i) => `/categorias/${i}`, cuerpo: { controla_lotes: true },
+      codigo: 'CAMBIO_LOTES_NO_PERMITIDO', campo: 'controla_lotes', valorOriginal: false,
+    });
+  });
+
+  test('P5-31c PUT de decimales espera el bloqueo de un pedido en curso y luego responde 409', { timeout: 40000 }, async () => {
+    await bloqueoConPedidoEnCurso({
+      recurso: 'uni', ruta: (i) => `/unidades-medida/${i}`, cuerpo: { permite_decimales: false },
+      codigo: 'CAMBIO_NO_PERMITIDO', campo: 'permite_decimales', valorOriginal: true,
+    });
+  });
+
+  test('P5-31d control: sin transaccion abierta, el cambio con productos sin pedidos responde 200 de inmediato', { timeout: 20000 }, async () => {
+    const cat = await nuevaCat(); const uni = await nuevaUni();
+    await bd.query('INSERT INTO productos (nombre, categoria_id, unidad_id, precio_venta, stock_actual) VALUES (?, ?, ?, 5, 0)',
+      [unico('Producto'), cat.id, uni.id]);
+    const t0 = Date.now();
+    assert.equal(exito(await api('PUT', `/categorias/${cat.id}`, { controla_lotes: true }), 200).controla_lotes, true);
+    assert.equal(exito(await api('PUT', `/unidades-medida/${uni.id}`, { permite_decimales: false }), 200).permite_decimales, false);
+    assert.ok(Date.now() - t0 < 3000, 'Los PUT no deben esperar sin bloqueos');
+    // renombrar sin cambiar el control no usa el bloqueo y sigue funcionando
+    exito(await api('PUT', `/categorias/${cat.id}`, { nombre: unico('Cat') }), 200);
+  });
+
+  // P5-30: FK y CHECK de movimientos_inventario. Va en esta suite porque ya tiene conexion SQL y limpieza
+  // por marca; todo ocurre dentro de una transaccion con ROLLBACK, asi que no queda ningun movimiento ni pedido.
+  test('P5-30 FK y CHECK de movimientos_inventario', async () => {
+    const cat = await nuevaCat(); const uni = await nuevaUni();
+    const [p] = await bd.query(
+      'INSERT INTO productos (nombre, categoria_id, unidad_id, precio_venta, stock_actual) VALUES (?, ?, ?, 5, 0)',
+      [unico('Producto'), cat.id, uni.id]);
+    const [c] = await bd.query('INSERT INTO clientes (nombre, contacto, telefono, direccion) VALUES (?, ?, ?, ?)',
+      [unico('Tienda'), 'Ana', '0991234567', 'Calle 1']);
+    const mov = (tipoRef, idRef) => bd.query(
+      `INSERT INTO movimientos_inventario (producto_id, tipo, cantidad, stock_anterior, stock_resultante, motivo,
+         fecha_movimiento, referencia_tipo, referencia_id, usuario_id)
+       VALUES (?, 'salida', 1, 1, 0, 'despacho', ?, ?, ?, ?)`,
+      [p.insertId, hoyNegocio(), tipoRef, idRef, adminId]);
+
+    await bd.beginTransaction();
+    try {
+      const [[{ inexistente }]] = await bd.query('SELECT COALESCE(MAX(id), 0) + 1000000 AS inexistente FROM pedidos');
+      // (a) pedido inexistente -> FK
+      await assert.rejects(mov('pedido', inexistente),
+        (e) => e.code === 'ER_NO_REFERENCED_ROW_2' && /fk_mov_referencia_pedido/.test(e.message));
+      const [pe] = await bd.query(
+        "INSERT INTO pedidos (cliente_id, tipo_pago, estado, total, fecha_pedido, creado_por) VALUES (?, 'contado', 'pendiente', 5, ?, ?)",
+        [c.insertId, hoyNegocio(), adminId]);
+      const esCheck = (e) => (e.errno === 4025 || e.code === 'ER_CONSTRAINT_FAILED') && /chk_mov_referencia/.test(e.message);
+      // (b) tipo pedido sin id -> CHECK
+      await assert.rejects(mov('pedido', null), esCheck);
+      // (c) sin tipo pero con id de un pedido existente -> CHECK
+      await assert.rejects(mov(null, pe.insertId), esCheck);
+      // (d) control: sin referencia (p. ej. una entrada) -> OK
+      await mov(null, null);
+      // (e) borrar un pedido con movimientos -> FK RESTRICT
+      await mov('pedido', pe.insertId);
+      await assert.rejects(bd.query('DELETE FROM pedidos WHERE id = ?', [pe.insertId]),
+        (e) => e.code === 'ER_ROW_IS_REFERENCED_2' && /fk_mov_referencia_pedido/.test(e.message));
+    } finally {
+      await bd.rollback();
+    }
+    const [n] = await bd.query('SELECT COUNT(*) AS n FROM movimientos_inventario WHERE producto_id = ?', [p.insertId]);
+    assert.equal(n[0].n, 0);
+  });
 });

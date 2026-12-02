@@ -6,7 +6,8 @@
 // impedirian borrar esa tienda o ese producto). Los movimientos de esos pedidos se borran antes (FK referencia_id).
 // LIMITACION: si un pedido E2E despachado tiene movimientos de un producto NO E2E (tienda E2E con producto real), esos
 // movimientos se borran pero el stock de ese producto real NO se restaura: la limpieza esta pensada para datos E2E.
-// Una asignacion de ruta E2E con pedidos reales: esos pedidos quedan con asignacion_id NULL.
+// Una asignacion de ruta E2E con pedidos REALES (cliente que no empieza por 'E2E ') ABORTA la limpieza: se lanza un error
+// claro, se revierte toda la transaccion (no se borra nada) y el script sale con codigo 1. Hay que resolver esos pedidos a mano.
 // NO toca la tabla usuarios. Imprime solo los conteos borrados por tabla.
 // Codigo de salida: 0 si todo va bien, 1 si falla (la transaccion se revierte).
 const { pool, conTransaccion } = require('../src/config/db');
@@ -36,10 +37,15 @@ async function limpiar() {
       conteos.pedido_detalle = await ejecutar(`DELETE FROM pedido_detalle WHERE pedido_id IN (${marcas})`, pedidos);
       conteos.pedidos = await ejecutar(`DELETE FROM pedidos WHERE id IN (${marcas})`, pedidos);
     }
-    // Asignaciones de rutas E2E (los pedidos E2E ya no existen; un pedido real asignado queda sin asignacion).
-    await ejecutar(
-      'UPDATE pedidos pe JOIN asignaciones_ruta a ON a.id = pe.asignacion_id JOIN rutas r ON r.id = a.ruta_id SET pe.asignacion_id = NULL WHERE r.nombre LIKE ?',
+    // Asignaciones de rutas E2E. Los pedidos E2E ya no existen: si queda alguno (real), se aborta y la transaccion se revierte.
+    const [[{ n: reales }]] = await c.execute(
+      'SELECT COUNT(*) AS n FROM pedidos pe JOIN asignaciones_ruta a ON a.id = pe.asignacion_id JOIN rutas r ON r.id = a.ruta_id WHERE r.nombre LIKE ?',
       [PATRON]);
+    if (Number(reales) > 0) {
+      const e = new Error(`${reales} pedido(s) real(es) cuelgan de asignaciones de rutas E2E; resuelvalos antes de limpiar.`);
+      e.code = 'PEDIDOS_REALES_EN_RUTA_E2E';
+      throw e;
+    }
     conteos.asignaciones_ruta = await ejecutar(
       'DELETE a FROM asignaciones_ruta a JOIN rutas r ON r.id = a.ruta_id WHERE r.nombre LIKE ?', [PATRON]);
     conteos.clientes = await ejecutar('DELETE FROM clientes WHERE nombre LIKE ?', [PATRON]);
@@ -65,7 +71,7 @@ if (require.main === module) {
     .then(() => pool.end())
     .then(() => process.exit(0))
     .catch(async (err) => {
-      console.error('No se pudo limpiar los datos E2E:', err.code || err.message);
+      console.error('No se pudo limpiar los datos E2E:', err.code === 'PEDIDOS_REALES_EN_RUTA_E2E' ? err.message : (err.code || err.message));
       try { await pool.end(); } catch { /* ignorar */ }
       process.exit(1);
     });

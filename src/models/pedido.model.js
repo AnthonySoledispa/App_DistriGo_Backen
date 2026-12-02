@@ -1,20 +1,24 @@
 'use strict';
 const { ejecutar } = require('../config/db');
 
+// Repartidor efectivo (D3): quien entrego (entregado_por) si el pedido ya esta entregado; si no, el de la asignacion.
+// Asi reasignar la ruta despues solo cambia las entregas PENDIENTES. Sin entregado_por (dato antiguo) cae a la asignacion.
+const REPARTIDOR_EFECTIVO = "(CASE WHEN p.estado = 'entregado' AND p.entregado_por IS NOT NULL THEN p.entregado_por ELSE a.repartidor_id END)";
+
 // fecha_pedido (DATE) llega como 'YYYY-MM-DD' (dateStrings del pool); creado_en/actualizado_en (DATETIME) llegan como Date UTC.
 const SELECT_DETALLE = `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, c.estado AS cliente_estado,
     p.tipo_pago, p.estado, p.total, p.observacion, p.fecha_pedido, p.creado_por,
     us.nombre AS creado_por_nombre, p.creado_en, p.actualizado_en,
     p.asignacion_id, p.despachado_en, p.entregado_en,
     a.ruta_id AS asignacion_ruta_id, ra.nombre AS asignacion_ruta_nombre,
-    a.repartidor_id, rep.nombre AS repartidor_nombre, a.fecha AS fecha_entrega,
+    ${REPARTIDOR_EFECTIVO} AS repartidor_id, rep.nombre AS repartidor_nombre, a.fecha AS fecha_entrega,
     c.ruta_id AS ruta_tienda_id, rt.nombre AS ruta_tienda_nombre
   FROM pedidos p
   JOIN clientes c ON c.id = p.cliente_id
   LEFT JOIN usuarios us ON us.id = p.creado_por
   LEFT JOIN asignaciones_ruta a ON a.id = p.asignacion_id
   LEFT JOIN rutas ra ON ra.id = a.ruta_id
-  LEFT JOIN usuarios rep ON rep.id = a.repartidor_id
+  LEFT JOIN usuarios rep ON rep.id = ${REPARTIDOR_EFECTIVO}
   LEFT JOIN rutas rt ON rt.id = c.ruta_id`;
 
 const SELECT_ITEM = `SELECT p.id, p.cliente_id, c.nombre AS cliente_nombre, p.fecha_pedido, p.estado,
@@ -75,18 +79,21 @@ async function bloquear(id, conexion) {
  * Bloquea SOLO la fila del pedido (FOR UPDATE; requiere transaccion) y despues lee su asignacion sin bloquearla.
  * Eleccion: un FOR UPDATE con JOIN tambien bloquearia la fila de la asignacion con un orden implicito; el servicio de
  * despachos (B6) bloquea la asignacion de forma explicita y en su propio paso (pedido -> asignacion).
- * Devuelve { id, estado, cliente_id, asignacion_id, repartidor_id, fecha_entrega } o null.
+ * Devuelve { id, estado, cliente_id, asignacion_id, repartidor_id (efectivo), fecha_entrega } o null.
  */
 async function bloquearConAsignacion(id, conexion) {
   const f = await ejecutar(conexion,
-    'SELECT id, estado, cliente_id, asignacion_id FROM pedidos WHERE id = ? LIMIT 1 FOR UPDATE', [id]);
+    'SELECT id, estado, cliente_id, asignacion_id, entregado_por FROM pedidos WHERE id = ? LIMIT 1 FOR UPDATE', [id]);
   if (!f[0]) return null;
   let repartidorId = null; let fechaEntrega = null;
   if (f[0].asignacion_id !== null) {
     const a = await ejecutar(conexion, 'SELECT repartidor_id, fecha FROM asignaciones_ruta WHERE id = ? LIMIT 1', [f[0].asignacion_id]);
     if (a[0]) { repartidorId = a[0].repartidor_id; fechaEntrega = a[0].fecha; }
   }
-  return { ...f[0], repartidor_id: repartidorId, fecha_entrega: fechaEntrega };
+  // Repartidor efectivo (D3): si ya esta entregado, quien entrego.
+  if (f[0].estado === 'entregado' && f[0].entregado_por !== null) repartidorId = f[0].entregado_por;
+  const { entregado_por: _omitido, ...resto } = f[0];
+  return { ...resto, repartidor_id: repartidorId, fecha_entrega: fechaEntrega };
 }
 
 /** Registra el despacho de un pedido pendiente (NOW() en UTC: la sesion fija time_zone '+00:00'). Devuelve filas afectadas. */
@@ -96,16 +103,16 @@ async function registrarDespacho(id, asignacionId, conexion) {
   return r.affectedRows;
 }
 
-/** Registra la entrega de un pedido despachado. Devuelve filas afectadas. */
-async function registrarEntrega(id, conexion) {
+/** Registra la entrega de un pedido despachado y quien la hizo (entregado_por). Devuelve filas afectadas. */
+async function registrarEntrega(id, repartidorId, conexion) {
   const r = await ejecutar(conexion,
-    "UPDATE pedidos SET entregado_en = NOW() WHERE id = ? AND estado = 'despachado'", [id]);
+    "UPDATE pedidos SET entregado_en = NOW(), entregado_por = ? WHERE id = ? AND estado = 'despachado'", [repartidorId, id]);
   return r.affectedRows;
 }
 
 /**
- * Entregas visibles al repartidor (D6): asignaciones suyas de `hoy` (despachado o entregado) y anteriores aun
- * despachadas (atrasada). `hoy` es 'YYYY-MM-DD' en la zona del negocio. Nunca pendientes, cancelados ni futuros.
+ * Entregas visibles al repartidor (D6): despachadas de asignaciones suyas de `hoy` o anteriores (atrasada) y entregadas
+ * HOY por el (entregado_por; D3: reasignar la ruta no se las quita). `hoy` es 'YYYY-MM-DD' en la zona del negocio. Nunca pendientes, cancelados ni futuros.
  */
 async function entregasDeRepartidor(repartidorId, hoy, conexion) {
   const f = await ejecutar(conexion,
@@ -117,10 +124,10 @@ async function entregasDeRepartidor(repartidorId, hoy, conexion) {
      JOIN asignaciones_ruta a ON a.id = p.asignacion_id
      JOIN rutas ra ON ra.id = a.ruta_id
      JOIN clientes c ON c.id = p.cliente_id
-     WHERE a.repartidor_id = ?
-       AND ((a.fecha = ? AND p.estado IN ('despachado','entregado')) OR (a.fecha < ? AND p.estado = 'despachado'))
+     WHERE (p.estado = 'despachado' AND a.repartidor_id = ? AND a.fecha <= ?)
+        OR (p.estado = 'entregado' AND a.fecha = ? AND (p.entregado_por = ? OR (p.entregado_por IS NULL AND a.repartidor_id = ?)))
      ORDER BY (p.estado = 'despachado') DESC, a.fecha ASC, ra.nombre ASC, c.nombre ASC, p.id ASC`,
-    [hoy, repartidorId, hoy, hoy]);
+    [hoy, repartidorId, hoy, hoy, repartidorId, repartidorId]);
   return f.map((x) => ({
     pedido_id: x.pedido_id, numero: formatearNumero(x.pedido_id), nota_numero: notaNumero(x.pedido_id),
     cliente_nombre: x.cliente_nombre, contacto: x.contacto, telefono: x.telefono, direccion: x.direccion,
@@ -132,17 +139,18 @@ async function entregasDeRepartidor(repartidorId, hoy, conexion) {
 
 /**
  * Nota de entrega de un pedido con los datos de contacto de la tienda (sin saldo ni credito) o null.
- * Incluye repartidor_id y fecha_entrega para que el servicio verifique la propiedad. Sin bloqueo.
+ * Incluye repartidor_id (efectivo, D3), repartidor_nombre y fecha_entrega para que el servicio verifique la propiedad. Sin bloqueo.
  */
 async function buscarEntrega(id, conexion) {
   const f = await ejecutar(conexion,
     `SELECT p.id AS pedido_id, p.estado, p.tipo_pago, p.total, p.despachado_en, p.entregado_en,
-        a.repartidor_id, a.fecha AS fecha_entrega, ra.nombre AS ruta_nombre,
+        ${REPARTIDOR_EFECTIVO} AS repartidor_id, rep.nombre AS repartidor_nombre, a.fecha AS fecha_entrega, ra.nombre AS ruta_nombre,
         c.nombre AS cliente_nombre, c.contacto, c.telefono, c.direccion
      FROM pedidos p
      JOIN asignaciones_ruta a ON a.id = p.asignacion_id
      JOIN rutas ra ON ra.id = a.ruta_id
      JOIN clientes c ON c.id = p.cliente_id
+     LEFT JOIN usuarios rep ON rep.id = ${REPARTIDOR_EFECTIVO}
      WHERE p.id = ? LIMIT 1`, [id]);
   return f[0] ? { ...f[0], total: Number(f[0].total) } : null;
 }

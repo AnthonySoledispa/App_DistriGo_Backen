@@ -33,8 +33,19 @@ ALTER TABLE pedidos
   ADD COLUMN IF NOT EXISTS asignacion_id INT UNSIGNED NULL,
   ADD COLUMN IF NOT EXISTS despachado_en DATETIME NULL,
   ADD COLUMN IF NOT EXISTS entregado_en DATETIME NULL,
+  ADD COLUMN IF NOT EXISTS entregado_por INT UNSIGNED NULL, -- repartidor que confirmo la entrega (D3: no cambia si luego reasignan la ruta)
   ADD INDEX IF NOT EXISTS idx_pedidos_asignacion_estado (asignacion_id, estado),
   ADD CONSTRAINT fk_pedidos_asignacion FOREIGN KEY IF NOT EXISTS (asignacion_id) REFERENCES asignaciones_ruta (id) ON DELETE RESTRICT;
+
+-- La FK va en un ALTER aparte: MariaDB 10.4 falla (errno 121) si la columna y su FK se crean en la misma sentencia.
+ALTER TABLE pedidos
+  ADD CONSTRAINT fk_pedidos_entregado_por FOREIGN KEY IF NOT EXISTS (entregado_por) REFERENCES usuarios (id) ON DELETE SET NULL;
+
+-- Relleno idempotente de los pedidos ya entregados: el usuario de su fila de historial estado_nuevo = 'entregado'.
+UPDATE pedidos p
+  JOIN pedido_estados e ON e.pedido_id = p.id AND e.estado_nuevo = 'entregado'
+  SET p.entregado_por = e.usuario_id
+  WHERE p.entregado_por IS NULL AND p.estado = 'entregado';
 
 -- Movimientos: referencia_id apunta siempre a un pedido. Una futura referencia que no sea pedido usara
 -- su propia columna; no ampliar el ENUM.

@@ -3,6 +3,7 @@ const HttpError = require('../utils/HttpError');
 const { cuerpoObjeto, idDeRuta, esDuplicado } = require('../utils/peticion');
 const V = require('../utils/validacionesInventario');
 const Categoria = require('../models/categoria.model');
+const { conTransaccion } = require('../config/db');
 
 const duplicada = () => new HttpError(409, 'CATEGORIA_DUPLICADA', 'Ya existe una categoria con ese nombre.');
 
@@ -41,6 +42,10 @@ async function crear(req, res) {
   res.status(201).json({ ok: true, data: await Categoria.buscarPorId(id) });
 }
 
+// Orden de bloqueos (sin ciclos): categoria -> sus productos (id asc).
+// Crear pedido, despachar y registrar entradas bloquean solo productos y nunca la categoria;
+// crear un producto solo toma el bloqueo compartido de la FK sobre la categoria y no bloquea productos.
+// Asi, tras bloquear los productos, ningun pedido/entrada en curso puede aparecer entre la comprobacion y el UPDATE.
 async function actualizar(req, res) {
   const id = idDeRuta(req);
   const { datos, errores } = V.validarCamposCategoria(cuerpoObjeto(req), { parcial: true });
@@ -48,12 +53,22 @@ async function actualizar(req, res) {
   const actual = await obtenerOFallar(id);
 
   if (datos.nombre !== undefined && (await Categoria.buscarDuplicado(datos.nombre, id))) throw duplicada();
-  if (datos.controla_lotes !== undefined && datos.controla_lotes !== actual.controla_lotes && actual.tiene_movimientos) {
-    throw new HttpError(409, 'CAMBIO_LOTES_NO_PERMITIDO',
-      'No se puede cambiar el control de lotes: hay productos de esta categoria con movimientos de inventario o pedidos.');
-  }
+  const cambiaLotes = datos.controla_lotes !== undefined && datos.controla_lotes !== actual.controla_lotes;
   try {
-    await Categoria.actualizar(id, datos);
+    if (!cambiaLotes) {
+      await Categoria.actualizar(id, datos);
+    } else {
+      await conTransaccion(async (cx) => {
+        if (!(await Categoria.bloquear(id, cx))) throw new HttpError(404, 'CATEGORIA_NO_ENCONTRADA', 'Categoria no encontrada.');
+        await Categoria.bloquearProductos(id, cx);
+        const vigente = await Categoria.buscarPorId(id, cx);
+        if (datos.controla_lotes !== vigente.controla_lotes && vigente.tiene_movimientos) {
+          throw new HttpError(409, 'CAMBIO_LOTES_NO_PERMITIDO',
+            'No se puede cambiar el control de lotes: hay productos de esta categoria con movimientos de inventario o pedidos.');
+        }
+        await Categoria.actualizar(id, datos, cx);
+      });
+    }
   } catch (err) {
     if (esDuplicado(err)) throw duplicada();
     throw err;

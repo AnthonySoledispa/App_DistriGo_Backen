@@ -37,6 +37,18 @@ async function buscarPorId(id, conexion) {
   return mapear(filas[0]);
 }
 
+/** Bloquea la fila (unidad) con FOR UPDATE dentro de una transaccion. Devuelve null si no existe. */
+async function bloquear(id, conexion) {
+  const filas = await ejecutar(conexion, 'SELECT id FROM unidades_medida WHERE id = ? FOR UPDATE', [id]);
+  return filas[0] ?? null;
+}
+
+/** Bloquea (FOR UPDATE, en orden de id ascendente) los productos de la unidad. Devuelve sus ids. */
+async function bloquearProductos(id, conexion) {
+  const filas = await ejecutar(conexion, 'SELECT id FROM productos WHERE unidad_id = ? ORDER BY id FOR UPDATE', [id]);
+  return filas.map((x) => x.id);
+}
+
 /** Unidad con nombre o abreviatura repetidos (excluyendo un id). */
 async function buscarDuplicado({ nombre, abreviatura }, excluirId, conexion) {
   const filas = await ejecutar(conexion,
@@ -71,4 +83,4 @@ async function contarProductosActivos(id, conexion) {
   return Number(f[0].total);
 }
 
-module.exports = { listar, buscarPorId, buscarDuplicado, crear, actualizar, cambiarEstado, contarProductosActivos };
+module.exports = { listar, buscarPorId, bloquear, bloquearProductos, buscarDuplicado, crear, actualizar, cambiarEstado, contarProductosActivos };

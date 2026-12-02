@@ -67,17 +67,17 @@ Requieren BD con los scripts 00 a 05 y `TEST_ADMIN_*` / `TEST_REPARTIDOR_*` en `
 | `tests/modulo5.pedidos.test.js` | Modelo y detalle de pedidos con despacho | sin servidor |
 | `tests/modulo5.despachos.test.js` | Despacho, stock, FEFO y concurrencia (P5-11 a P5-21) | 3113 |
 | `tests/modulo5.nota.test.js` | Nota de entrega PDF (P5-29) | 3114 |
-| `tests/modulo5.catalogo.test.js` | Categoria/unidad con productos solo en pedidos (P5-31) | 3115 |
+| `tests/modulo5.catalogo.test.js` | Categoria/unidad con productos solo en pedidos (P5-31), espera de bloqueo del PUT con pedido en curso (P5-31b/c/d) y FK/CHECK de movimientos (P5-30) | 3115 |
 | `tests/modulo5.repartidor.test.js` | Entregas del repartidor (P5-02, P5-03, P5-09, P5-22 a P5-28, P5-32) | 3110 |
 | `tests/modulo5.limpieza.test.js` | Rendimiento < 3 s (P5-33) y limpieza E2E con despachos (P5-34) | 3116 |
 
-P5-30 (FK y CHECK de movimientos) no tiene prueba propia (solo se ejercita al despachar y al limpiar); P5-35 (regresion de los modulos 1 a 4) es `npm test` completo.
+P5-30 (FK y CHECK de movimientos) esta en `tests/modulo5.catalogo.test.js` (transaccion con ROLLBACK); P5-35 (regresion de los modulos 1 a 4) es `npm test` completo.
 
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
 
 Script `scripts/limpiar-datos-e2e.js`. En una sola transaccion borra, en este orden: `movimientos_inventario` cuyo `referencia_id` sea un
 pedido E2E, `pedido_estados`, `pedido_detalle` y `pedidos` (los de una tienda `E2E ` o con alguna linea de un producto E2E),
-`asignaciones_ruta` de rutas `E2E ` (un pedido real asignado queda sin asignacion), `clientes` y `rutas` cuyo nombre empiece por `E2E `
+`asignaciones_ruta` de rutas `E2E ` (si una de ellas tiene un pedido REAL, la limpieza se aborta con un error, se revierte todo y sale con codigo 1), `clientes` y `rutas` cuyo nombre empiece por `E2E `
 (tiendas reales en una ruta E2E quedan sin ruta), y `movimientos_inventario`, `lotes`, `productos`, `categorias` y `unidades_medida`
 cuyo producto, categoria o unidad tenga un nombre que empiece por `E2E `. Limitacion: los movimientos de un pedido E2E sobre un producto
 NO E2E (tienda E2E con producto real) tambien se borran, pero el stock de ese producto real NO se restaura; la limpieza esta pensada

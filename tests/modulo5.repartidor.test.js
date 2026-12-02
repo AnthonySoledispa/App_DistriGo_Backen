@@ -4,7 +4,7 @@
 // Datos con marca T<EJECUCION>, borrados al final (incluidos los repartidores temporales y sus sesiones).
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
@@ -17,6 +17,7 @@ const { hashear } = require('../src/utils/password');
 const Pedido = require('../src/models/pedido.model');
 const PedidoEstado = require('../src/models/pedidoEstado.model');
 const { despacharPedido } = require('../src/services/despachos.service');
+const { datosNota } = require('../src/services/notaEntrega.service');
 
 const PUERTO = 3110;
 const BASE = `http://127.0.0.1:${PUERTO}/api`;
@@ -371,9 +372,149 @@ describe('Modulo 5 B7: entregas del repartidor', () => {
     assert.equal((await pedidoBD(id)).estado, 'entregado');
   });
 
-  test('"hoy" usa hoyNegocio (America/Guayaquil), no UTC', async () => {
-    const r = await api('GET', '/repartidor/ruta-hoy', { token: tokenRepartidor });
-    assert.equal(r.json.data.fecha, hoyNegocio());
-    assert.match(r.json.data.fecha, /^\d{4}-\d{2}-\d{2}$/);
+  test('D3 reasignar la asignacion solo mueve las entregas PENDIENTES: el entregado conserva a su repartidor (entregado_por)', async () => {
+    const r1 = await nuevoRepartidor();
+    const r2 = await nuevoRepartidor();
+    const rutaId = await nuevaRuta();
+    const asignacionId = await nuevaAsignacion(rutaId, hoy(), r1.id);
+    const t1 = await nuevoCliente(rutaId); const t2 = await nuevoCliente(rutaId);
+    const p1 = await nuevoPedido(t1); const p2 = await nuevoPedido(t2);
+    await despacharPedido(adminId, p1, { ruta_id: rutaId });
+    await despacharPedido(adminId, p2, { ruta_id: rutaId });
+    assert.equal((await confirmar(p1, { token: r1.token })).estado, 200);
+    assert.equal((await query('SELECT entregado_por FROM pedidos WHERE id = ?', [p1]))[0].entregado_por, r1.id);
+    assert.equal((await query('SELECT entregado_por FROM pedidos WHERE id = ?', [p2]))[0].entregado_por, null);
+
+    const c = await api('PATCH', `/asignaciones/${asignacionId}`, { cuerpo: { repartidor_id: r2.id } });
+    assert.equal(c.estado, 200, c.texto);
+
+    const ids = (r) => r.json.data.entregas.map((e) => e.pedido_id);
+    const ruta1 = await api('GET', '/repartidor/ruta-hoy', { token: r1.token });
+    assert.deepEqual(ids(ruta1), [p1]);
+    assert.equal(ruta1.json.data.entregas[0].estado, 'entregado');
+    assert.equal((await api('GET', `/repartidor/entregas/${p1}`, { token: r1.token })).estado, 200);
+    assert.equal((await api('GET', `/repartidor/entregas/${p2}`, { token: r1.token })).estado, 404);
+    const ruta2 = await api('GET', '/repartidor/ruta-hoy', { token: r2.token });
+    assert.deepEqual(ids(ruta2), [p2]);
+    assert.equal((await api('GET', `/repartidor/entregas/${p1}`, { token: r2.token })).estado, 404);
+    assert.equal((await api('GET', `/repartidor/entregas/${p2}`, { token: r2.token })).estado, 200);
+    assert.equal((await confirmar(p1, { token: r2.token })).estado, 404);
+
+    const nombre = async (id) => (await query('SELECT nombre FROM usuarios WHERE id = ?', [id]))[0].nombre;
+    const n1 = await datosNota(p1); const n2 = await datosNota(p2);
+    assert.equal(n1.repartidor, await nombre(r1.id));
+    assert.equal(n2.repartidor, await nombre(r2.id));
+    const d1 = await api('GET', `/pedidos/${p1}`);
+    assert.equal(d1.json.data.despacho.repartidor_id, r1.id);
+    assert.equal(d1.json.data.despacho.repartidor_nombre, await nombre(r1.id));
+    assert.equal(d1.json.data.despacho.asignacion_id, asignacionId);
+    const d2 = await api('GET', `/pedidos/${p2}`);
+    assert.equal(d2.json.data.despacho.repartidor_id, r2.id);
+    // Tras la reasignacion, r2 confirma el pendiente y queda a su nombre.
+    assert.equal((await confirmar(p2, { token: r2.token })).estado, 200);
+    assert.equal((await query('SELECT entregado_por FROM pedidos WHERE id = ?', [p2]))[0].entregado_por, r2.id);
+  });
+
+  test('PATCH /asignaciones/:id con ruta_id o fecha -> 400 "Campo no permitido." y sin cambios', async () => {
+    const rutaId = await nuevaRuta(); const otraRuta = await nuevaRuta();
+    const asignacionId = await nuevaAsignacion(rutaId, hoy(), repartidorId);
+    for (const extra of [{ ruta_id: otraRuta }, { fecha: manana() }]) {
+      const campo = Object.keys(extra)[0];
+      const r = await api('PATCH', `/asignaciones/${asignacionId}`, { cuerpo: { repartidor_id: rep2.id, ...extra } });
+      assert.equal(r.estado, 400, r.texto);
+      assert.equal(r.json.codigo, 'VALIDACION');
+      assert.ok(r.json.errores.some((e) => e.campo === campo && e.mensaje === 'Campo no permitido.'), r.texto);
+    }
+    const a = (await query('SELECT ruta_id, repartidor_id, fecha FROM asignaciones_ruta WHERE id = ?', [asignacionId]))[0];
+    assert.equal(a.ruta_id, rutaId); assert.equal(a.repartidor_id, repartidorId); assert.equal(a.fecha, hoy());
+  });
+
+  test('PATCH /asignaciones/:id a un repartidor inactivo -> 409 REPARTIDOR_INACTIVO; a un no repartidor -> 409 USUARIO_NO_REPARTIDOR', async () => {
+    const inactivo = await nuevoRepartidor();
+    const asignacionId = await nuevaAsignacion(await nuevaRuta(), hoy(), repartidorId);
+    assert.equal((await api('PATCH', `/usuarios/${inactivo.id}/estado`, { cuerpo: { estado: 'inactivo' } })).estado, 200);
+    try {
+      const r = await api('PATCH', `/asignaciones/${asignacionId}`, { cuerpo: { repartidor_id: inactivo.id } });
+      assert.equal(r.estado, 409, r.texto); assert.equal(r.json.codigo, 'REPARTIDOR_INACTIVO');
+    } finally {
+      await api('PATCH', `/usuarios/${inactivo.id}/estado`, { cuerpo: { estado: 'activo' } });
+    }
+    const n = await api('PATCH', `/asignaciones/${asignacionId}`, { cuerpo: { repartidor_id: adminId } });
+    assert.equal(n.estado, 409, n.texto); assert.equal(n.json.codigo, 'USUARIO_NO_REPARTIDOR');
+    assert.equal((await query('SELECT repartidor_id FROM asignaciones_ruta WHERE id = ?', [asignacionId]))[0].repartidor_id, repartidorId);
+  });
+
+  test('D13 por HTTP: repartidor desactivado; no se despacha a su asignacion de hoy y se reasignan sus atrasadas', async () => {
+    const rD = await nuevoRepartidor();
+    const nuevo = await nuevoRepartidor();
+    // Antes de desactivarlo: una entrega despachada de AYER sin entregar y una asignacion de ayer sin pedidos (por SQL).
+    const atrasada = await despachado({ rep: rD.id, fecha: ayer() });
+    const ayerVacia = await nuevaAsignacion(await nuevaRuta(), ayer(), rD.id);
+    // Asignacion de hoy con un pedido aun pendiente.
+    const rutaHoy = await nuevaRuta();
+    await nuevaAsignacion(rutaHoy, hoy(), rD.id);
+    const pendiente = await nuevoPedido(await nuevoCliente(rutaHoy));
+
+    assert.equal((await api('PATCH', `/usuarios/${rD.id}/estado`, { cuerpo: { estado: 'inactivo' } })).estado, 200);
+    try {
+      const d = await api('POST', `/pedidos/${pendiente}/despachar`, { cuerpo: { ruta_id: rutaHoy } });
+      assert.equal(d.estado, 409, d.texto); assert.equal(d.json.codigo, 'REPARTIDOR_INACTIVO');
+      assert.equal((await pedidoBD(pendiente)).estado, 'pendiente');
+
+      const sin = await api('PATCH', `/asignaciones/${ayerVacia}`, { cuerpo: { repartidor_id: nuevo.id } });
+      assert.equal(sin.estado, 409, sin.texto); assert.equal(sin.json.codigo, 'ASIGNACION_PASADA');
+
+      const ok = await api('PATCH', `/asignaciones/${atrasada.asignacionId}`, { cuerpo: { repartidor_id: nuevo.id } });
+      assert.equal(ok.estado, 200, ok.texto);
+      const lista = await api('GET', '/repartidor/ruta-hoy', { token: nuevo.token });
+      const e = lista.json.data.entregas.find((x) => x.pedido_id === atrasada.id);
+      assert.ok(e, 'la entrega atrasada aparece en la ruta de hoy del nuevo repartidor');
+      assert.equal(e.atrasada, true); assert.equal(e.estado, 'despachado');
+    } finally {
+      await api('PATCH', `/usuarios/${rD.id}/estado`, { cuerpo: { estado: 'activo' } }); // el temporal se borra en after()
+    }
+  });
+
+  test('reloj fijo 03:30 UTC del 3 de dic (22:30 del 2 en Ecuador): hoy es 2026-12-02; ENTREGA_FUTURA para el 3', async () => {
+    const r = await nuevoRepartidor();
+    const crear = async (fecha) => {
+      const rutaId = await nuevaRuta();
+      const asig = await nuevaAsignacion(rutaId, fecha, r.id);
+      const id = await nuevoPedido(await nuevoCliente(rutaId));
+      await query("UPDATE pedidos SET estado = 'despachado', asignacion_id = ?, despachado_en = NOW() WHERE id = ?", [asig, id]);
+      await query("INSERT INTO pedido_estados (pedido_id, estado_anterior, estado_nuevo, usuario_id) VALUES (?, 'pendiente', 'despachado', ?)", [id, adminId]);
+      return id;
+    };
+    const dosDic = await crear('2026-12-02'); const tresDic = await crear('2026-12-03');
+    // Proceso hijo con Date sustituido (mismo enfoque que modulo5.unit.test.js) que llama a los servicios reales con la BD.
+    const CODIGO = `
+      const F = Date.parse('2026-12-03T03:30:00Z'); const R = Date;
+      global.Date = class extends R { constructor(...a) { super(...(a.length ? a : [F])); } static now() { return F; } };
+      const { rutaDeHoy, entregaDeRepartidor, confirmarEntrega } = require('./src/services/despachos.service');
+      const [rep, ok, fut] = process.argv.slice(1).map(Number);
+      (async () => {
+        const salida = {};
+        const antes = await rutaDeHoy(rep);
+        salida.fecha = antes.fecha; salida.ids = antes.entregas.map((e) => e.pedido_id);
+        salida.confirmableFut = (await entregaDeRepartidor(rep, fut)).confirmable;
+        try { await confirmarEntrega(rep, fut); salida.fut = 'CONFIRMADA'; } catch (e) { salida.fut = e.codigo || e.message; }
+        const c = await confirmarEntrega(rep, ok);
+        salida.ok = c.cabecera.estado;
+        const despues = await rutaDeHoy(rep);
+        salida.idsDespues = despues.entregas.map((e) => e.pedido_id);
+        console.log(JSON.stringify(salida));
+        await require('./src/config/db').pool.end();
+      })().catch((e) => { console.error(e); process.exit(1); });`;
+    const salida = JSON.parse(execFileSync(process.execPath, ['-e', CODIGO, String(r.id), String(dosDic), String(tresDic)], {
+      cwd: RAIZ, env: { ...process.env, ZONA_HORARIA_NEGOCIO: 'America/Guayaquil' }, encoding: 'utf8',
+    }).trim().split('\n').pop());
+    assert.equal(salida.fecha, '2026-12-02');
+    assert.deepEqual(salida.ids, [dosDic]);
+    assert.equal(salida.confirmableFut, false);
+    assert.equal(salida.fut, 'ENTREGA_FUTURA');
+    assert.equal(salida.ok, 'entregado');
+    assert.deepEqual(salida.idsDespues, [dosDic]);
+    assert.equal((await pedidoBD(dosDic)).estado, 'entregado');
+    assert.equal((await pedidoBD(tresDic)).estado, 'despachado');
   });
 });

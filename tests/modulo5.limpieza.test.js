@@ -184,4 +184,43 @@ describe('Modulo 5 B11: limpieza E2E con despachos y rendimiento', () => {
     // Limitacion documentada: el producto real del pedido E2E conserva el stock ya descontado (30 - 4).
     assert.equal((await query('SELECT stock_actual FROM productos WHERE id = ?', [prodR]))[0].stock_actual, 26);
   });
+
+  test('P5-34b limpiar() con un pedido REAL en una asignacion de ruta E2E: falla, revierte todo y no borra nada', async () => {
+    const rutaE = await nuevaRuta(unico(E2E, 'RutaMixta'));
+    const asigE = await nuevaAsignacion(rutaE);
+    const tiendaE = await nuevoCliente(unico(E2E, 'TiendaMixta'), rutaE);
+    const prodE = await nuevoProducto(unico(E2E, 'ProductoMixto'), 20);
+    const pedE = await nuevoPedido(tiendaE, prodE, 2);
+    await despacharPedido(adminId, pedE, {});
+    // Pedido real (tienda y producto sin prefijo E2E) despachado a la asignacion de la ruta E2E.
+    const tiendaR = await nuevoCliente(unico(MARCA, 'TiendaRealMixta'), null);
+    const prodR = await nuevoProducto(unico(MARCA, 'ProductoRealMixto'), 10);
+    const pedR = await nuevoPedido(tiendaR, prodR, 3);
+    await despacharPedido(adminId, pedR, { ruta_id: rutaE });
+    assert.equal((await query('SELECT asignacion_id FROM pedidos WHERE id = ?', [pedR]))[0].asignacion_id, asigE);
+
+    await assert.rejects(() => limpiar(), (err) => {
+      assert.equal(err.code, 'PEDIDOS_REALES_EN_RUTA_E2E');
+      assert.match(err.message, /1 pedido\(s\) real\(es\)/);
+      return true;
+    });
+    // Rollback total: sigue todo lo E2E de este escenario y lo real.
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM pedidos WHERE id IN (?, ?)', [pedE, pedR]), 2);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM asignaciones_ruta WHERE id = ?', [asigE]), 1);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM rutas WHERE id = ?', [rutaE]), 1);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM clientes WHERE id = ?', [tiendaE]), 1);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM productos WHERE id = ?', [prodE]), 1);
+    assert.equal(await cuenta("SELECT COUNT(*) AS n FROM movimientos_inventario WHERE referencia_tipo = 'pedido' AND referencia_id = ?", [pedE]), 1);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM pedido_estados WHERE pedido_id = ?', [pedE]), 2);
+    assert.equal((await query('SELECT asignacion_id FROM pedidos WHERE id = ?', [pedR]))[0].asignacion_id, asigE);
+
+    // Limpieza del escenario: se suelta el pedido real a mano y ahora limpiar() si pasa.
+    await query('UPDATE pedidos SET asignacion_id = NULL WHERE id = ?', [pedR]);
+    const conteos = await limpiar();
+    assert.ok(conteos.asignaciones_ruta >= 1, JSON.stringify(conteos));
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM pedidos WHERE id = ?', [pedE]), 0);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM asignaciones_ruta WHERE id = ?', [asigE]), 0);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM rutas WHERE id = ?', [rutaE]), 0);
+    assert.equal(await cuenta('SELECT COUNT(*) AS n FROM pedidos WHERE id = ?', [pedR]), 1);
+  });
 });

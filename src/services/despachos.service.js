@@ -55,6 +55,8 @@ async function despacharPedido(usuarioId, pedidoId, { ruta_id: rutaIdCuerpo, fec
       throw new HttpError(409, 'RUTA_SIN_REPARTIDOR',
         'La ruta no tiene repartidor asignado en esa fecha: cree la asignacion primero.', undefined, { ruta_id: rutaId, fecha });
     }
+    // El usuario repartidor se lee SIN bloquear. Si se desactiva justo ahora, el despacho queda a su nombre y encaja en D13
+    // (el admin reasigna despues la asignacion y las entregas pendientes pasan al nuevo repartidor).
     const repartidor = await Asignacion.buscarUsuario(asignacion.repartidor_id, conexion);
     if (!repartidor || repartidor.rol !== 'repartidor' || repartidor.estado !== 'activo') {
       throw new HttpError(409, 'REPARTIDOR_INACTIVO', 'El repartidor asignado esta inactivo o ya no es repartidor.', undefined,
@@ -121,7 +123,9 @@ async function despacharPedido(usuarioId, pedidoId, { ruta_id: rutaIdCuerpo, fec
 //    entre ellos y confirmar, luego tampoco ciclo.
 //  - Si cambian el repartidor mientras el anterior confirma: o confirmar lee antes del commit del cambio (la entrega es
 //    del anterior, que aun era el asignado) o despues (lee el nuevo repartidor y el anterior recibe 404
-//    ENTREGA_NO_ENCONTRADA). En ningun caso hay estado inconsistente.
+//    ENTREGA_NO_ENCONTRADA). En ningun caso hay estado inconsistente. Al confirmar se guarda pedidos.entregado_por y desde
+//    entonces el repartidor efectivo de ese pedido es quien entrego: una reasignacion posterior no se lo quita (D3) y
+//    confirmarEntrega devuelve la entrega sin 404.
 // Dos confirmaciones simultaneas: la segunda espera el bloqueo del pedido, ve 'entregado' y responde 409.
 // ---------------------------------------------------------------------------------------------------------------
 const entregaNoEncontrada = () => new HttpError(404, 'ENTREGA_NO_ENCONTRADA', 'Entrega no encontrada.');
@@ -176,7 +180,7 @@ async function confirmarEntrega(repartidorId, pedidoId, observacion) {
       throw new HttpError(409, 'ENTREGA_FUTURA', 'La entrega es de una fecha futura y aun no puede confirmarse.', undefined,
         { fecha_entrega: p.fecha_entrega });
     }
-    if ((await Pedido.registrarEntrega(pedidoId, conexion)) === 0) throw noConfirmable('desconocido');
+    if ((await Pedido.registrarEntrega(pedidoId, repartidorId, conexion)) === 0) throw noConfirmable('desconocido');
     await pedidos.cambiarEstado(conexion, pedidoId, 'entregado', { usuarioId: repartidorId, motivo: observacion ?? null });
   });
   return entregaDeRepartidor(repartidorId, pedidoId);

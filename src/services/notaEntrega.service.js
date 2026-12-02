@@ -52,7 +52,7 @@ function armarDatos(e, lineas, negocio = env.negocioNombre) {
     },
     tienda: { nombre: e.cliente_nombre, contacto: e.contacto ?? null, telefono: e.telefono ?? null, direccion: e.direccion ?? null },
     ruta: e.ruta_nombre,
-    repartidor: e.repartidor_nombre ?? null,
+    repartidor: e.repartidor_nombre ?? null, // el efectivo (D3): quien entrego si ya esta entregado
     lineas: lineas.map((l) => ({
       producto: l.producto_nombre, cantidad: l.cantidad, unidad: l.unidad_abreviatura,
       precio_unitario: l.precio_unitario, subtotal: l.subtotal,
@@ -70,7 +70,7 @@ async function datosNota(pedidoId) {
       undefined, { estado: cab.estado });
   }
   const lineas = await Pedido.lineasDe(pedidoId);
-  return armarDatos({ ...e, repartidor_nombre: cab.repartidor_nombre }, lineas);
+  return armarDatos(e, lineas);
 }
 
 module.exports = { datosNota, armarDatos, fechaHoraNegocio, fechaNegocio };

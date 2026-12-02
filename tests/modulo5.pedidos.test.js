@@ -128,7 +128,7 @@ describe('Modulo 5 B5: modelo y detalle de pedidos con despacho', () => {
     // despachado_en se guarda en UTC (la sesion fija time_zone '+00:00'): cercano al instante actual.
     assert.ok(Math.abs(Date.now() - d.despacho.despachado_en.getTime()) < 60000);
 
-    assert.equal(await Pedido.registrarEntrega(id), 1);
+    assert.equal(await Pedido.registrarEntrega(id, repartidorId), 1);
     assert.ok((await obtenerDetalle(id)).despacho.entregado_en instanceof Date);
   });
 
@@ -145,11 +145,11 @@ describe('Modulo 5 B5: modelo y detalle de pedidos con despacho', () => {
   test('registrarEntrega sobre no despachado -> 0 filas', async () => {
     for (const estado of ['pendiente', 'entregado', 'cancelado']) {
       const id = await nuevoPedido(await nuevoCliente(), { estado });
-      assert.equal(await Pedido.registrarEntrega(id), 0, estado);
+      assert.equal(await Pedido.registrarEntrega(id, repartidorId), 0, estado);
     }
     const id = await nuevoPedido(await nuevoCliente(), { estado: 'entregado' });
     const antes = (await query('SELECT entregado_en FROM pedidos WHERE id = ?', [id]))[0].entregado_en;
-    assert.equal(await Pedido.registrarEntrega(id), 0);
+    assert.equal(await Pedido.registrarEntrega(id, repartidorId), 0);
     assert.deepEqual((await query('SELECT entregado_en FROM pedidos WHERE id = ?', [id]))[0].entregado_en, antes);
   });
 

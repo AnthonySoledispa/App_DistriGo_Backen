@@ -45,6 +45,9 @@ async function cambiarRepartidor(id, { repartidor_id: repartidorId }) {
     // Hoy en adelante ("hoy" en la zona del negocio): siempre. Un dia pasado solo si quedan pedidos
     // despachados sin entregar, para reasignar entregas atrasadas (p. ej. repartidor desactivado, D13);
     // esos pedidos pasan al nuevo repartidor porque apuntan a la asignacion.
+    // El conteo de pendientes se lee SIN bloquear los pedidos (asi no hay ciclo con confirmarEntrega). Es inocuo: si una
+    // entrega se confirma a la vez, queda registrada a nombre de quien entrego (pedidos.entregado_por) y el cambio de
+    // repartidor no se la quita; como mucho una asignacion pasada se reasigna sin pendientes reales, sin dejar datos inconsistentes.
     if (actual.fecha < hoyNegocio() && (await Asignacion.contarPendientesEntrega(id, conexion)) === 0) {
       throw new HttpError(409, 'ASIGNACION_PASADA',
         'No se puede cambiar el repartidor de una asignacion de un dia pasado sin entregas pendientes.');
