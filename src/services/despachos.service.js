@@ -12,7 +12,7 @@
 //  - Productos en id ascendente (igual que crearPedido) y cliente al final (igual que crearPedido). cancelarPedido y
 //    cambiarEstado solo bloquean el pedido, por lo que ante un despacho simultaneo uno espera al otro y el segundo ve el estado final.
 // Motivo del historial (D17): "Ruta {nombre} · repartidor {nombre} · entrega dd/mm/aaaa".
-const { conTransaccion } = require('../config/db');
+const { conTransaccion, query } = require('../config/db');
 const HttpError = require('../utils/HttpError');
 const { hoyNegocio } = require('../utils/fechas');
 const Pedido = require('../models/pedido.model');
@@ -110,4 +110,76 @@ async function despacharPedido(usuarioId, pedidoId, { ruta_id: rutaIdCuerpo, fec
   return pedidos.obtenerDetalle(pedidoId);
 }
 
-module.exports = { despacharPedido };
+// ---------------------------------------------------------------------------------------------------------------
+// Entregas del repartidor (B7, RF-36, RF-37, CA-06). "Hoy" siempre es hoyNegocio() (America/Guayaquil).
+//
+// Orden de bloqueos de confirmarEntrega: SOLO el pedido (bloquearConAsignacion + cambiarEstado, que vuelve a bloquear
+// la misma fila ya propia). La asignacion se lee SIN bloqueo.
+//  - Despacho toma pedido -> asignacion -> productos -> cliente; confirmar toma solo pedido: es un prefijo de ese orden
+//    (nunca pide algo "anterior" teniendo algo "posterior"), asi que no puede cerrar un ciclo con el.
+//  - cambiarRepartidor/eliminar toman solo la asignacion y no piden el pedido (lo cuentan sin bloqueo): no hay arista
+//    entre ellos y confirmar, luego tampoco ciclo.
+//  - Si cambian el repartidor mientras el anterior confirma: o confirmar lee antes del commit del cambio (la entrega es
+//    del anterior, que aun era el asignado) o despues (lee el nuevo repartidor y el anterior recibe 404
+//    ENTREGA_NO_ENCONTRADA). En ningun caso hay estado inconsistente.
+// Dos confirmaciones simultaneas: la segunda espera el bloqueo del pedido, ve 'entregado' y responde 409.
+// ---------------------------------------------------------------------------------------------------------------
+const entregaNoEncontrada = () => new HttpError(404, 'ENTREGA_NO_ENCONTRADA', 'Entrega no encontrada.');
+
+async function rutaDeHoy(repartidorId) {
+  const hoy = hoyNegocio();
+  const asignaciones = await query(
+    `SELECT a.id, a.ruta_id, r.nombre AS ruta_nombre
+     FROM asignaciones_ruta a JOIN rutas r ON r.id = a.ruta_id
+     WHERE a.repartidor_id = ? AND a.fecha = ? ORDER BY r.nombre ASC, a.id ASC`, [repartidorId, hoy]);
+  const entregas = await Pedido.entregasDeRepartidor(repartidorId, hoy);
+  const entregadas = entregas.filter((e) => e.estado === 'entregado').length;
+  return {
+    fecha: hoy,
+    asignaciones,
+    entregas,
+    resumen: { total: entregas.length, pendientes: entregas.filter((e) => e.estado === 'despachado').length, entregadas },
+  };
+}
+
+async function entregaDeRepartidor(repartidorId, pedidoId) {
+  const e = await Pedido.buscarEntrega(pedidoId);
+  if (!e || e.repartidor_id !== repartidorId) throw entregaNoEncontrada();
+  const lineas = await Pedido.lineasDe(pedidoId);
+  const hoy = hoyNegocio();
+  return {
+    cabecera: {
+      pedido_id: e.pedido_id, numero: Pedido.formatearNumero(e.pedido_id), nota_numero: Pedido.notaNumero(e.pedido_id),
+      estado: e.estado, tipo_pago: e.tipo_pago, total: e.total, fecha_entrega: e.fecha_entrega,
+      despachado_en: e.despachado_en, entregado_en: e.entregado_en, ruta_nombre: e.ruta_nombre,
+      atrasada: e.fecha_entrega < hoy,
+    },
+    cliente: { nombre: e.cliente_nombre, contacto: e.contacto, telefono: e.telefono, direccion: e.direccion },
+    lineas: lineas.map((l) => ({
+      producto_nombre: l.producto_nombre, unidad_abreviatura: l.unidad_abreviatura, cantidad: l.cantidad,
+      precio_unitario: l.precio_unitario, subtotal: l.subtotal,
+    })),
+    confirmable: e.estado === 'despachado' && e.fecha_entrega <= hoy,
+  };
+}
+
+function noConfirmable(estado) {
+  return new HttpError(409, 'ENTREGA_NO_CONFIRMABLE', 'Solo una entrega despachada puede confirmarse.', undefined, { estado });
+}
+
+async function confirmarEntrega(repartidorId, pedidoId, observacion) {
+  await conTransaccion(async (conexion) => {
+    const p = await Pedido.bloquearConAsignacion(pedidoId, conexion);
+    if (!p || p.asignacion_id === null || p.repartidor_id !== repartidorId) throw entregaNoEncontrada();
+    if (p.estado !== 'despachado') throw noConfirmable(p.estado);
+    if (p.fecha_entrega > hoyNegocio()) {
+      throw new HttpError(409, 'ENTREGA_FUTURA', 'La entrega es de una fecha futura y aun no puede confirmarse.', undefined,
+        { fecha_entrega: p.fecha_entrega });
+    }
+    if ((await Pedido.registrarEntrega(pedidoId, conexion)) === 0) throw noConfirmable('desconocido');
+    await pedidos.cambiarEstado(conexion, pedidoId, 'entregado', { usuarioId: repartidorId, motivo: observacion ?? null });
+  });
+  return entregaDeRepartidor(repartidorId, pedidoId);
+}
+
+module.exports = { despacharPedido, rutaDeHoy, entregaDeRepartidor, confirmarEntrega };

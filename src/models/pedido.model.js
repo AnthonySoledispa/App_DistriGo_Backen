@@ -130,6 +130,23 @@ async function entregasDeRepartidor(repartidorId, hoy, conexion) {
   }));
 }
 
+/**
+ * Nota de entrega de un pedido con los datos de contacto de la tienda (sin saldo ni credito) o null.
+ * Incluye repartidor_id y fecha_entrega para que el servicio verifique la propiedad. Sin bloqueo.
+ */
+async function buscarEntrega(id, conexion) {
+  const f = await ejecutar(conexion,
+    `SELECT p.id AS pedido_id, p.estado, p.tipo_pago, p.total, p.despachado_en, p.entregado_en,
+        a.repartidor_id, a.fecha AS fecha_entrega, ra.nombre AS ruta_nombre,
+        c.nombre AS cliente_nombre, c.contacto, c.telefono, c.direccion
+     FROM pedidos p
+     JOIN asignaciones_ruta a ON a.id = p.asignacion_id
+     JOIN rutas ra ON ra.id = a.ruta_id
+     JOIN clientes c ON c.id = p.cliente_id
+     WHERE p.id = ? LIMIT 1`, [id]);
+  return f[0] ? { ...f[0], total: Number(f[0].total) } : null;
+}
+
 /** Cambio condicional de estado; devuelve las filas afectadas (0 si el estado ya no era `de`). */
 async function actualizarEstado(id, de, a, conexion) {
   const r = await ejecutar(conexion, 'UPDATE pedidos SET estado = ? WHERE id = ? AND estado = ?', [a, id, de]);
@@ -203,6 +220,6 @@ async function saldosCredito(clienteIds, conexion) {
 }
 
 module.exports = {
-  formatearNumero, notaNumero, bloquearConAsignacion, registrarDespacho, registrarEntrega, entregasDeRepartidor, crear, insertarLinea, buscarPorId, bloquear, actualizarEstado, listar, lineasDe,
+  formatearNumero, notaNumero, bloquearConAsignacion, registrarDespacho, registrarEntrega, entregasDeRepartidor, buscarEntrega, crear, insertarLinea, buscarPorId, bloquear, actualizarEstado, listar, lineasDe,
   listarPorCliente, saldosCredito,
 };
