@@ -219,6 +219,49 @@ describe('Modulo 5 B4: asignaciones', () => {
     fallo(await api('GET', '/asignaciones/abc'), 400, 'VALIDACION');
   });
 
+  test('P5-09b PATCH en un dia pasado: solo con entregas pendientes (reasigna atrasadas); hoy y hoy+30 -> 200', async () => {
+    // Las asignaciones de ayer solo pueden existir creadas por SQL (la API no permite fechas pasadas).
+    // Cada caso usa su propia ruta: hay una sola asignacion por ruta y fecha.
+    const asignacionAyer = async () => {
+      const r = await crearRuta();
+      const [ins] = await bd.query('INSERT INTO asignaciones_ruta (ruta_id, repartidor_id, fecha, creado_por) VALUES (?, ?, ?, ?)',
+        [r.id, repartidorId, fecha(-1), adminId]);
+      return ins.insertId;
+    };
+    const repartidorDe = async (id) => (await bd.query('SELECT repartidor_id FROM asignaciones_ruta WHERE id = ?', [id]))[0][0].repartidor_id;
+    const MENSAJE = 'No se puede cambiar el repartidor de una asignacion de un dia pasado sin entregas pendientes.';
+
+    // Ayer sin pedidos -> 409 y el repartidor no cambia.
+    const sinPedidos = await asignacionAyer();
+    const r1 = await api('PATCH', `/asignaciones/${sinPedidos}`, { repartidor_id: repartidor2Id });
+    fallo(r1, 409, 'ASIGNACION_PASADA');
+    assert.equal(r1.json.mensaje, MENSAJE);
+    assert.equal(await repartidorDe(sinPedidos), repartidorId);
+
+    // Ayer con un pedido despachado sin entregar -> 200 y el pedido queda con el nuevo repartidor.
+    const conPendiente = await asignacionAyer();
+    const { pedidoId } = await pedidoDespachado(conPendiente);
+    const cambiada = exito(await api('PATCH', `/asignaciones/${conPendiente}`, { repartidor_id: repartidor2Id }), 200);
+    assert.equal(cambiada.repartidor_id, repartidor2Id);
+    const [[delPedido]] = await bd.query(
+      'SELECT a.repartidor_id FROM pedidos p JOIN asignaciones_ruta a ON a.id = p.asignacion_id WHERE p.id = ?', [pedidoId]);
+    assert.equal(delPedido.repartidor_id, repartidor2Id);
+
+    // Ayer con un pedido ya entregado y ninguno pendiente -> 409 y el repartidor no cambia.
+    const soloEntregado = await asignacionAyer();
+    const entregado = await pedidoDespachado(soloEntregado);
+    await bd.query("UPDATE pedidos SET estado = 'entregado', entregado_en = NOW() WHERE id = ?", [entregado.pedidoId]);
+    fallo(await api('PATCH', `/asignaciones/${soloEntregado}`, { repartidor_id: repartidor2Id }), 409, 'ASIGNACION_PASADA');
+    assert.equal(await repartidorDe(soloEntregado), repartidorId);
+
+    // Hoy y hoy+30 -> 200.
+    const r = await crearRuta();
+    for (const n of [0, 30]) {
+      const a = exito(await asignar(r.id, fecha(n)), 201);
+      assert.equal(exito(await api('PATCH', `/asignaciones/${a.id}`, { repartidor_id: repartidor2Id }), 200).repartidor_id, repartidor2Id);
+    }
+  });
+
   test('P5-10 DELETE con pedidos -> 409; sin pedidos -> 200 y luego 404', async () => {
     const r = await crearRuta();
     const con = exito(await asignar(r.id, fecha(7)), 201);

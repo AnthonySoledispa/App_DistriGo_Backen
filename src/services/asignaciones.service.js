@@ -2,6 +2,7 @@
 const HttpError = require('../utils/HttpError');
 const { esDuplicado } = require('../utils/peticion');
 const { conTransaccion } = require('../config/db');
+const { hoyNegocio } = require('../utils/fechas');
 const Asignacion = require('../models/asignacion.model');
 const Ruta = require('../models/ruta.model');
 
@@ -39,7 +40,15 @@ async function crearAsignacion(usuarioId, { ruta_id: rutaId, repartidor_id: repa
 
 async function cambiarRepartidor(id, { repartidor_id: repartidorId }) {
   await conTransaccion(async (conexion) => {
-    if (!(await Asignacion.bloquearPorId(id, conexion))) throw noEncontrada();
+    const actual = await Asignacion.bloquearPorId(id, conexion);
+    if (!actual) throw noEncontrada();
+    // Hoy en adelante ("hoy" en la zona del negocio): siempre. Un dia pasado solo si quedan pedidos
+    // despachados sin entregar, para reasignar entregas atrasadas (p. ej. repartidor desactivado, D13);
+    // esos pedidos pasan al nuevo repartidor porque apuntan a la asignacion.
+    if (actual.fecha < hoyNegocio() && (await Asignacion.contarPendientesEntrega(id, conexion)) === 0) {
+      throw new HttpError(409, 'ASIGNACION_PASADA',
+        'No se puede cambiar el repartidor de una asignacion de un dia pasado sin entregas pendientes.');
+    }
     await validarRepartidor(repartidorId, conexion);
     await Asignacion.cambiarRepartidor(id, repartidorId, conexion);
   });

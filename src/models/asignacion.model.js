@@ -49,8 +49,9 @@ async function buscarPorRutaFecha(rutaId, fecha, conexion, { bloquear = false } 
 }
 
 /** Bloquea la fila de la asignacion (transaccion). Devuelve {id} o null. */
+/** Bloquea la asignacion (FOR UPDATE). Devuelve { id, fecha ('YYYY-MM-DD') } o null. */
 async function bloquearPorId(id, conexion) {
-  const f = await ejecutar(conexion, 'SELECT id FROM asignaciones_ruta WHERE id = ? FOR UPDATE', [id]);
+  const f = await ejecutar(conexion, 'SELECT id, fecha FROM asignaciones_ruta WHERE id = ? FOR UPDATE', [id]);
   return f[0] ?? null;
 }
 
@@ -79,6 +80,13 @@ async function contarPedidos(id, conexion) {
   return Number(f[0].total);
 }
 
+/** Pedidos de la asignacion despachados y aun sin entregar. */
+async function contarPendientesEntrega(id, conexion) {
+  const f = await ejecutar(conexion,
+    "SELECT COUNT(*) AS total FROM pedidos WHERE asignacion_id = ? AND estado = 'despachado'", [id]);
+  return Number(f[0].total);
+}
+
 async function pedidosDe(id, conexion) {
   const filas = await ejecutar(conexion,
     `SELECT p.id, c.nombre AS cliente_nombre, c.direccion, p.estado, p.tipo_pago, p.total, p.entregado_en
@@ -97,5 +105,5 @@ async function buscarUsuario(id, conexion) {
 }
 
 module.exports = {
-  crear, buscarPorId, buscarPorRutaFecha, bloquearPorId, listar, cambiarRepartidor, eliminar, contarPedidos, pedidosDe, buscarUsuario,
+  crear, buscarPorId, buscarPorRutaFecha, bloquearPorId, listar, cambiarRepartidor, eliminar, contarPedidos, contarPendientesEntrega, pedidosDe, buscarUsuario,
 };

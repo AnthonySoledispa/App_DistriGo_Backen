@@ -42,6 +42,44 @@ describe('env negocioNombre', () => {
   });
 });
 
+describe('hoy en la zona del negocio (America/Guayaquil, UTC-5) y no en UTC', () => {
+  // Proceso hijo con el reloj fijado en un instante UTC y la zona forzada (no depende del .env ni de la hora real).
+  const CODIGO = `
+    const F = Date.parse(process.env.RELOJ); const R = Date;
+    global.Date = class extends R { constructor(...a) { super(...(a.length ? a : [F])); } static now() { return F; } };
+    const { hoyNegocio, sumarDias } = require('./src/utils/fechas');
+    const V = require('./src/utils/validacionesDespachos');
+    const hoy = hoyNegocio();
+    const ok = (f) => V.validarAsignacion({ ruta_id: 1, repartidor_id: 1, fecha: f }).errores.length === 0;
+    console.log(JSON.stringify({
+      hoy, filtro: V.filtrosAsignaciones({}).filtros.fecha,
+      aceptaHoy: ok(hoy), aceptaMas30: ok(sumarDias(hoy, 30)), aceptaAyer: ok(sumarDias(hoy, -1)), aceptaMas31: ok(sumarDias(hoy, 31)),
+      despachoHoy: V.validarDespacho({ fecha_entrega: hoy }).errores.length === 0,
+    }));`;
+  const conReloj = (iso) => JSON.parse(execFileSync(process.execPath, ['-e', CODIGO], {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, JWT_SECRET: 'x'.repeat(40), ZONA_HORARIA_NEGOCIO: 'America/Guayaquil', RELOJ: iso },
+    encoding: 'utf8',
+  }).trim());
+
+  test('19:30 del 1 de diciembre en Ecuador (00:30 UTC del 2): hoy sigue siendo 2026-12-01', () => {
+    const r = conReloj('2026-12-02T00:30:00Z');
+    assert.equal(r.hoy, '2026-12-01');
+    assert.equal(r.filtro, '2026-12-01'); // filtro por defecto de asignaciones
+    assert.equal(r.aceptaHoy, true); // 2026-12-01 se acepta
+    assert.equal(r.aceptaAyer, false); // 2026-11-30 se rechaza
+    assert.equal(r.aceptaMas30, true);
+    assert.equal(r.aceptaMas31, false);
+    assert.equal(r.despachoHoy, true);
+  });
+
+  test('23:59 en Ecuador sigue siendo el mismo dia; 00:00 de Ecuador (05:00 UTC) ya es el dia siguiente', () => {
+    assert.equal(conReloj('2026-12-02T04:59:59Z').hoy, '2026-12-01');
+    assert.equal(conReloj('2026-12-02T05:00:00Z').hoy, '2026-12-02');
+    assert.equal(conReloj('2026-12-02T05:00:00Z').filtro, '2026-12-02');
+  });
+});
+
 describe('validarDiasVisita', () => {
   test('validos y orden de semana', () => {
     assert.deepEqual(V.validarDiasVisita(['viernes', 'lunes', 'domingo']), { valor: ['lunes', 'viernes', 'domingo'] });
