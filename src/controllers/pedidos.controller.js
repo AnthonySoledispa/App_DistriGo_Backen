@@ -3,6 +3,8 @@ const HttpError = require('../utils/HttpError');
 const { cuerpoObjeto, idDeRuta } = require('../utils/peticion');
 const V = require('../utils/validacionesPedidos');
 const servicio = require('../services/pedidos.service');
+const despachos = require('../services/despachos.service');
+const { validarDespacho } = require('../utils/validacionesDespachos');
 
 async function listar(req, res) {
   const { filtros, errores } = V.filtrosPedidos(req.query);
@@ -27,4 +29,11 @@ async function cancelar(req, res) {
   res.json({ ok: true, data: await servicio.cancelarPedido(req.usuario.id, id, datos.motivo) });
 }
 
-module.exports = { listar, obtener, crear, cancelar };
+async function despachar(req, res) {
+  const id = idDeRuta(req);
+  const { datos, errores } = validarDespacho(req.body);
+  if (errores.length) throw new HttpError(400, 'VALIDACION', 'Datos de despacho invalidos.', errores);
+  res.json({ ok: true, data: await despachos.despacharPedido(req.usuario.id, id, datos) });
+}
+
+module.exports = { listar, obtener, crear, cancelar, despachar };

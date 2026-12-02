@@ -11,5 +11,6 @@ router.get('/', ctrl.listar);
 router.get('/:id', ctrl.obtener);
 router.post('/', ctrl.crear);
 router.patch('/:id/cancelar', ctrl.cancelar);
+router.post('/:id/despachar', ctrl.despachar);
 
 module.exports = router;
