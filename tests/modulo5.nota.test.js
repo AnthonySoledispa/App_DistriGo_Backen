@@ -40,9 +40,14 @@ async function api(metodo, ruta, { token = tokenAdmin, cuerpo } = {}) {
   return { estado: r.status, json, buf, cabeceras: r.headers };
 }
 
+// Origen de prueba del panel para comprobar las cabeceras CORS (el servidor de la suite solo admite este).
+const ORIGEN_PANEL = 'http://panel.prueba.local';
+
 async function iniciarServidor() {
   const hijo = spawn(process.execPath, ['src/server.js'], {
-    cwd: RAIZ, env: { ...process.env, PUERTO: String(PUERTO), HOST: '127.0.0.1', LOGIN_MAX_INTENTOS: '1000' }, stdio: 'ignore',
+    cwd: RAIZ,
+    env: { ...process.env, PUERTO: String(PUERTO), HOST: '127.0.0.1', LOGIN_MAX_INTENTOS: '1000', CORS_ORIGENES: ORIGEN_PANEL },
+    stdio: 'ignore',
   });
   procesos.push(hijo);
   for (let i = 0; i < 60; i++) {
@@ -140,6 +145,15 @@ describe('Modulo 5 B8: nota de entrega en PDF', () => {
     assert.equal(Number(r.cabeceras.get('content-length')), r.buf.length);
     assert.equal(r.buf.subarray(0, 5).toString('latin1'), '%PDF-');
     assert.match(r.buf.subarray(-16).toString('latin1'), /%%EOF\s*$/);
+  });
+
+  test('P5-29 CORS: el panel (otro origen) puede leer el nombre del archivo (Content-Disposition expuesto)', async () => {
+    const id = await despachado('contado');
+    const r = await fetch(`${BASE}/pedidos/${id}/nota-entrega`, { headers: { Authorization: `Bearer ${tokenAdmin}`, Origin: ORIGEN_PANEL } });
+    await r.arrayBuffer();
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('access-control-allow-origin'), ORIGEN_PANEL);
+    assert.match(r.headers.get('access-control-expose-headers') ?? '', /content-disposition/i);
   });
 
   test('P5-29 entregado: 200 y el servicio refleja la hora de entrega', async () => {
