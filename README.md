@@ -45,7 +45,7 @@ entrega por defecto se calculan en esa zona, no en UTC.
 
 | Metodo y ruta | Rol | Errores principales |
 |---|---|---|
-| `GET/POST /api/asignaciones`, `GET/PATCH/DELETE /api/asignaciones/:id` (ruta + repartidor + fecha) | administrador | 400 validacion, 404 ruta/repartidor, 409 duplicada, ruta inactiva, repartidor inactivo, asignacion con pedidos (DELETE) |
+| `GET/POST /api/asignaciones`, `GET/PATCH/DELETE /api/asignaciones/:id` (ruta + repartidor + fecha) | administrador | 400 validacion, 404 ruta/repartidor, 409 duplicada, ruta inactiva, repartidor inactivo, asignacion con pedidos (DELETE). `GET /:id` lista los pedidos con `entregado_por_nombre` (quien entrego; `null` si no esta entregado) |
 | `POST /api/pedidos/:id/despachar` (`{ruta_id?, fecha_entrega?}`) | administrador | 404 `PEDIDO_NO_ENCONTRADO`, 409 `PEDIDO_NO_DESPACHABLE`, `STOCK_INSUFICIENTE`, `RUTA_SIN_REPARTIDOR`, `RUTA_INACTIVA`, `CLIENTE_INACTIVO`, `REPARTIDOR_INACTIVO` |
 | `GET /api/pedidos/:id/nota-entrega` (PDF `NE-000123.pdf`) | administrador | 404, 409 `NOTA_NO_DISPONIBLE` (pedido pendiente o cancelado) |
 | `GET /api/repartidor/ruta-hoy` | repartidor | solo sus entregas de hoy y las atrasadas |

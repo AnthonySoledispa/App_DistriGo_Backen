@@ -88,12 +88,15 @@ async function contarPendientesEntrega(id, conexion) {
 
 async function pedidosDe(id, conexion) {
   const filas = await ejecutar(conexion,
-    `SELECT p.id, c.nombre AS cliente_nombre, c.direccion, p.estado, p.tipo_pago, p.total, p.entregado_en
+    `SELECT p.id, c.nombre AS cliente_nombre, c.direccion, p.estado, p.tipo_pago, p.total, p.entregado_en,
+            ue.nombre AS entregado_por_nombre
      FROM pedidos p JOIN clientes c ON c.id = p.cliente_id
+     LEFT JOIN usuarios ue ON ue.id = p.entregado_por
      WHERE p.asignacion_id = ? ORDER BY p.id ASC`, [id]);
   return filas.map((f) => ({
     id: f.id, numero: `PED-${String(f.id).padStart(6, '0')}`, cliente_nombre: f.cliente_nombre, direccion: f.direccion,
     estado: f.estado, tipo_pago: f.tipo_pago, total: Number(f.total), entregado_en: f.entregado_en ?? null,
+    entregado_por_nombre: f.entregado_por_nombre ?? null,
   }));
 }
 

@@ -209,7 +209,7 @@ describe('Modulo 5 B4: asignaciones', () => {
     assert.equal(d.pedidos.length, 1);
     assert.deepEqual(d.pedidos[0], {
       id: pedidoId, numero: `PED-${String(pedidoId).padStart(6, '0')}`, cliente_nombre: clienteNombre, direccion: 'Calle Falsa 123',
-      estado: 'despachado', tipo_pago: 'contado', total: 12.5, entregado_en: null,
+      estado: 'despachado', tipo_pago: 'contado', total: 12.5, entregado_en: null, entregado_por_nombre: null,
     });
     fallo(await api('PATCH', `/asignaciones/${a.id}`, { repartidor_id: adminId }), 409, 'USUARIO_NO_REPARTIDOR');
     fallo(await api('PATCH', `/asignaciones/${a.id}`, { repartidor_id: 999999999 }), 404, 'REPARTIDOR_NO_ENCONTRADO');
@@ -217,6 +217,22 @@ describe('Modulo 5 B4: asignaciones', () => {
     fallo(await api('PATCH', '/asignaciones/999999999', { repartidor_id: repartidorId }), 404, 'ASIGNACION_NO_ENCONTRADA');
     fallo(await api('GET', '/asignaciones/999999999'), 404, 'ASIGNACION_NO_ENCONTRADA');
     fallo(await api('GET', '/asignaciones/abc'), 400, 'VALIDACION');
+  });
+
+  test('P5-09c GET /:id: pedido entregado por R1 en una asignacion reasignada a R2 lista entregado_por_nombre = R1', async () => {
+    const r = await crearRuta();
+    const a = exito(await asignar(r.id, fecha(6)), 201);
+    const { pedidoId } = await pedidoDespachado(a.id);
+    const pendiente = await pedidoDespachado(a.id);
+    await bd.query("UPDATE pedidos SET estado = 'entregado', entregado_en = NOW(), entregado_por = ? WHERE id = ?", [repartidorId, pedidoId]);
+    exito(await api('PATCH', `/asignaciones/${a.id}`, { repartidor_id: repartidor2Id }), 200);
+    const d = exito(await api('GET', `/asignaciones/${a.id}`), 200);
+    assert.equal(d.repartidor_id, repartidor2Id);
+    const nombreR1 = (await bd.query('SELECT nombre FROM usuarios WHERE id = ?', [repartidorId]))[0][0].nombre;
+    const entregado = d.pedidos.find((x) => x.id === pedidoId);
+    assert.equal(entregado.estado, 'entregado');
+    assert.equal(entregado.entregado_por_nombre, nombreR1);
+    assert.equal(d.pedidos.find((x) => x.id === pendiente.pedidoId).entregado_por_nombre, null);
   });
 
   test('P5-09b PATCH en un dia pasado: solo con entregas pendientes (reasigna atrasadas); hoy y hoy+30 -> 200', async () => {
