@@ -25,5 +25,7 @@ router.use('/clientes', require('./clientes.routes'));
 router.use('/pedidos', require('./pedidos.routes'));
 router.use('/asignaciones', require('./asignaciones.routes'));
 router.use('/repartidor', require('./repartidor.routes'));
+router.use('/pagos', require('./pagos.routes'));
+router.use('/cuentas-por-cobrar', require('./cuentas.routes'));
 
 module.exports = router;
