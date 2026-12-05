@@ -78,6 +78,8 @@ describe('Modulo 5 B10: catalogo con pedidos', () => {
     try {
       const m = `${MARCA}%`;
       const ped = 'SELECT id FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)';
+      // M6: pagos antes que los pedidos (FK RESTRICT de pagos.pedido_id).
+      await bd.query(`DELETE FROM pagos WHERE pedido_id IN (${ped})`, [m]);
       await bd.query(`DELETE FROM pedido_estados WHERE pedido_id IN (${ped})`, [m]);
       await bd.query(`DELETE FROM pedido_detalle WHERE pedido_id IN (${ped})`, [m]);
       await bd.query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [m]);

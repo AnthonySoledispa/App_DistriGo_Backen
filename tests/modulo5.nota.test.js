@@ -118,6 +118,8 @@ describe('Modulo 5 B8: nota de entrega en PDF', () => {
       const prod = '(SELECT id FROM productos WHERE nombre LIKE ?)';
       await query(`DELETE FROM movimientos_inventario WHERE (referencia_tipo = 'pedido' AND referencia_id IN ${ped}) OR producto_id IN ${prod}`, [marca, marca]);
       await query(`DELETE FROM lotes WHERE producto_id IN ${prod}`, [marca]);
+      // M6: pagos antes que los pedidos (FK RESTRICT de pagos.pedido_id).
+      await query(`DELETE FROM pagos WHERE pedido_id IN ${ped}`, [marca]);
       await query(`DELETE FROM pedido_estados WHERE pedido_id IN ${ped}`, [marca]);
       await query(`DELETE FROM pedido_detalle WHERE pedido_id IN ${ped}`, [marca]);
       await query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [marca]);
