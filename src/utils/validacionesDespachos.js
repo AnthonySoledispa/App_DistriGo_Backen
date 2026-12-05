@@ -4,6 +4,7 @@
 const I = require('./validacionesInventario');
 const { validarCampos } = I;
 const { validarFechaISO, hoyNegocio, sumarDias, diasEntre } = require('./fechas');
+const { validarCobroEntrega } = require('./validacionesCobros');
 
 const DIAS_SEMANA = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
 const MAX_DIAS_ADELANTE = 30;
@@ -88,14 +89,22 @@ function validarDespacho(cuerpo) {
   });
 }
 
-/** Confirmacion de entrega: observacion? de 0 a 255 caracteres; vacia -> null. */
+/**
+ * Confirmacion de entrega: observacion? de 0 a 255 caracteres (vacia -> null) y cobro? (M6, RF-44) con
+ * { monto, metodo? }. Sin cobro, datos no lleva la clave `cobro` (la app del M5 sigue igual).
+ */
 function validarConfirmacion(cuerpo) {
   if (cuerpo === undefined || cuerpo === null) cuerpo = {};
   if (!esObjeto(cuerpo)) return errorCuerpo();
-  const r = validarCampos(cuerpo, {
+  const { cobro, ...resto } = cuerpo;
+  const r = validarCampos(resto, {
     observacion: (v) => I.textoOpcional(v, { max: 255, etiqueta: 'La observacion' }),
   });
   if (r.datos.observacion === undefined) r.datos.observacion = null;
+  if (cobro !== undefined) {
+    const c = validarCobroEntrega(cobro);
+    if (c.errores) r.errores.push(...c.errores); else r.datos.cobro = c.valor;
+  }
   return r;
 }
 
