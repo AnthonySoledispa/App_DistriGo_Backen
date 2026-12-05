@@ -17,7 +17,7 @@ async function confirmar(req, res) {
   const id = idDeRuta(req);
   const { datos, errores } = V.validarConfirmacion(cuerpoObjeto(req));
   if (errores.length) throw new HttpError(400, 'VALIDACION', 'Datos de confirmacion invalidos.', errores);
-  res.json({ ok: true, data: await servicio.confirmarEntrega(req.usuario.id, id, datos.observacion) });
+  res.json({ ok: true, data: await servicio.confirmarEntrega(req.usuario.id, id, datos.observacion, datos.cobro) });
 }
 
 module.exports = { rutaHoy, obtenerEntrega, confirmar };

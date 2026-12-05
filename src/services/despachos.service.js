@@ -21,6 +21,10 @@ const Asignacion = require('../models/asignacion.model');
 const pedidos = require('./pedidos.service'); // referencia al modulo (no desestructurar): permite sustituirlo en pruebas
 const inventario = require('./inventario.service');
 const { obtenerEstadoCredito } = require('./clientes.service');
+const cobros = require('./cobros.service');
+const Pago = require('../models/pago.model');
+
+const METODOS_PAGO = ['efectivo', 'transferencia'];
 
 const milesimas = (n) => Math.round(n * 1000);
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -127,6 +131,8 @@ async function despacharPedido(usuarioId, pedidoId, { ruta_id: rutaIdCuerpo, fec
 //    entonces el repartidor efectivo de ese pedido es quien entrego: una reasignacion posterior no se lo quita (D3) y
 //    confirmarEntrega devuelve la entrega sin 404.
 // Dos confirmaciones simultaneas: la segunda espera el bloqueo del pedido, ve 'entregado' y responde 409.
+// M6: el cobro (RF-44) se registra en la MISMA transaccion, con el pedido ya bloqueado: si falla, se revierte todo y el
+// pedido sigue despachado. El repartidor solo ve lo de ESE pedido (D4): nunca saldo, limite ni credito de la tienda.
 // ---------------------------------------------------------------------------------------------------------------
 const entregaNoEncontrada = () => new HttpError(404, 'ENTREGA_NO_ENCONTRADA', 'Entrega no encontrada.');
 
@@ -142,7 +148,10 @@ async function rutaDeHoy(repartidorId) {
     fecha: hoy,
     asignaciones,
     entregas,
-    resumen: { total: entregas.length, pendientes: entregas.filter((e) => e.estado === 'despachado').length, entregadas },
+    resumen: {
+      total: entregas.length, pendientes: entregas.filter((e) => e.estado === 'despachado').length, entregadas,
+      cobrado_hoy: await Pago.cobradoHoyPor(repartidorId, hoy), // D14: solo SUS pagos validos de hoy
+    },
   };
 }
 
@@ -164,6 +173,22 @@ async function entregaDeRepartidor(repartidorId, pedidoId) {
       precio_unitario: l.precio_unitario, subtotal: l.subtotal,
     })),
     confirmable: e.estado === 'despachado' && e.fecha_entrega <= hoy,
+    cobro: await cobroDeEntrega(e, e.estado === 'despachado' && e.fecha_entrega <= hoy),
+  };
+}
+
+/**
+ * Cobro de UNA entrega para el repartidor (RF-44, D4): solo montos de este pedido y sus pagos validos.
+ * por_cobrar: el total si aun esta despachado; si ya se entrego, lo que falta en credito y 0 en contado.
+ */
+async function cobroDeEntrega(e, confirmable) {
+  const pagos = (await Pago.porPedido(e.pedido_id)).filter((p) => p.estado === 'valido');
+  const cobrado = pagos.reduce((t, p) => t + Math.round(p.monto * 100), 0) / 100;
+  let porCobrar = e.total;
+  if (e.estado === 'entregado') porCobrar = e.tipo_pago === 'credito' ? Math.max(Math.round((e.total - cobrado) * 100), 0) / 100 : 0;
+  return {
+    tipo_pago: e.tipo_pago, total: e.total, cobrado, por_cobrar: porCobrar, cobrable: confirmable, metodos: METODOS_PAGO,
+    pagos: pagos.map((p) => ({ numero: p.numero, tipo: p.tipo, monto: p.monto, metodo: p.metodo, fecha_pago: p.fecha_pago })),
   };
 }
 
@@ -171,7 +196,8 @@ function noConfirmable(estado) {
   return new HttpError(409, 'ENTREGA_NO_CONFIRMABLE', 'Solo una entrega despachada puede confirmarse.', undefined, { estado });
 }
 
-async function confirmarEntrega(repartidorId, pedidoId, observacion) {
+/** cobro: { monto, metodo, comprobante } ya validado o undefined (RF-44). */
+async function confirmarEntrega(repartidorId, pedidoId, observacion, cobro) {
   await conTransaccion(async (conexion) => {
     const p = await Pedido.bloquearConAsignacion(pedidoId, conexion);
     if (!p || p.asignacion_id === null || p.repartidor_id !== repartidorId) throw entregaNoEncontrada();
@@ -182,6 +208,9 @@ async function confirmarEntrega(repartidorId, pedidoId, observacion) {
     }
     if ((await Pedido.registrarEntrega(pedidoId, repartidorId, conexion)) === 0) throw noConfirmable('desconocido');
     await pedidos.cambiarEstado(conexion, pedidoId, 'entregado', { usuarioId: repartidorId, motivo: observacion ?? null });
+    // Cobro con el pedido ya bloqueado y entregado; si lanza, conTransaccion revierte la entrega.
+    const pedido = await Pedido.bloquear(pedidoId, conexion);
+    await cobros.registrarCobroEntrega(conexion, { pedido, repartidorId, cobro });
   });
   return entregaDeRepartidor(repartidorId, pedidoId);
 }

@@ -194,7 +194,8 @@ describe('resolverCobroContado (D2): los dos modos de COBRO_CONTADO_OBLIGATORIO'
 
 describe('config COBRO_CONTADO_OBLIGATORIO', () => {
   // Proceso aparte con la variable fijada explicitamente (dotenv no pisa variables que ya existen).
-  const leer = (valor) => execFileSync(process.execPath, ['-e', 'console.log(require("./src/config/env").cobroContadoObligatorio)'], {
+  // Se imprime como texto (String) para que console.log no lo coloree cuando la terminal fuerza colores (FORCE_COLOR).
+  const leer = (valor) => execFileSync(process.execPath, ['-e', 'process.stdout.write(String(require("./src/config/env").cobroContadoObligatorio))'], {
     cwd: path.join(__dirname, '..'),
     env: { ...process.env, JWT_SECRET: 'x'.repeat(40), COBRO_CONTADO_OBLIGATORIO: valor },
     encoding: 'utf8',
