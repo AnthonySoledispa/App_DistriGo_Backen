@@ -6,6 +6,7 @@ const I = require('./validacionesInventario');
 const { validarCampos } = I;
 const { MAX_TOTAL } = require('./montos');
 const { validarFechaISO, hoyNegocio, diasEntre } = require('./fechas');
+const { aCentavos } = require('./credito');
 
 const METODOS = ['efectivo', 'transferencia'];
 const TIPOS = ['contado', 'abono'];
@@ -14,6 +15,11 @@ const ORDENES_CUENTAS = ['saldo', 'antiguedad', 'nombre'];
 const MOTIVO_MIN = 3;
 const MOTIVO_MAX = 255;
 const MAX_RANGO_DIAS = 366;
+const COMPROBANTE_MIN = 3;
+const COMPROBANTE_MAX = 60;
+const REGEX_COMPROBANTE = /^[A-Za-z0-9 _.\/#-]+$/;
+const MSJ_COMPROBANTE_FALTA = 'Indique el número de comprobante de la transferencia.';
+const OBS_TRANSICION = 'Cobro registrado sin datos de la app (transición M6)';
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const errorCuerpo = () => ({ datos: {}, errores: [{ campo: 'cuerpo', mensaje: 'El cuerpo debe ser un objeto JSON.' }] });
@@ -40,6 +46,27 @@ function validarFechaPago(valor) {
 const validarMetodo = (v) => I.validarEnumerado(v, METODOS, 'El método de pago');
 const validarObservacion = (v) => I.textoOpcional(v, { max: 255, etiqueta: 'La observación' });
 
+/** Comprobante (D7): texto opcional recortado; vacio o null -> null; de 3 a 60 caracteres; letras, numeros, espacio y - _ / . # */
+function validarComprobante(valor) {
+  if (valor === null || valor === undefined) return { valor: null };
+  if (typeof valor !== 'string') return { error: 'El comprobante debe ser texto.' };
+  const t = valor.trim();
+  if (t === '') return { valor: null };
+  if (t.length < COMPROBANTE_MIN || t.length > COMPROBANTE_MAX) {
+    return { error: `El comprobante debe tener entre ${COMPROBANTE_MIN} y ${COMPROBANTE_MAX} caracteres.` };
+  }
+  if (!REGEX_COMPROBANTE.test(t)) return { error: 'El comprobante solo admite letras, números, espacios y - _ / . #' };
+  return { valor: t };
+}
+
+/** Con transferencia el comprobante es obligatorio; con efectivo es opcional. Agrega el error en `campo`. */
+function exigirComprobante(datos, errores, campo) {
+  const yaFallo = errores.some((e) => e.campo === campo);
+  if (datos.metodo === 'transferencia' && !datos.comprobante && !yaFallo) {
+    errores.push({ campo, mensaje: MSJ_COMPROBANTE_FALTA });
+  }
+}
+
 /**
  * Abono del administrador (POST /pagos): pedido_id y monto obligatorios; fecha_pago, metodo y observacion
  * opcionales. tipo, cobrado_por y estado no se aceptan: los decide el servidor (D9, RNF-03).
@@ -51,11 +78,14 @@ function validarRegistroPago(cuerpo) {
     monto: validarMonto,
     fecha_pago: validarFechaPago,
     metodo: validarMetodo,
+    comprobante: validarComprobante,
     observacion: validarObservacion,
   }, { requeridos: ['pedido_id', 'monto'] });
+  exigirComprobante(r.datos, r.errores, 'comprobante');
   if (r.errores.length === 0) {
     if (r.datos.fecha_pago === undefined) r.datos.fecha_pago = hoyNegocio();
     if (r.datos.metodo === undefined) r.datos.metodo = 'efectivo';
+    if (r.datos.comprobante === undefined) r.datos.comprobante = null;
     if (r.datos.observacion === undefined) r.datos.observacion = null;
   }
   return r;
@@ -83,14 +113,39 @@ function validarAnulacion(cuerpo) {
 }
 
 /**
- * Cobro que envia el repartidor al confirmar la entrega: objeto con exactamente `monto` y `metodo?`.
- * Los errores se nombran cobro.monto y cobro.metodo. Devuelve { valor } o { errores }.
+ * Cobro que envia el repartidor al confirmar la entrega: objeto con `monto`, `metodo?` y `comprobante?`
+ * (obligatorio con transferencia). Los errores se nombran cobro.monto, cobro.metodo y cobro.comprobante.
+ * Devuelve { valor } o { errores }.
  */
 function validarCobroEntrega(cobro) {
   if (!esObjeto(cobro)) return { errores: [{ campo: 'cobro', mensaje: 'El cobro debe ser un objeto con monto y metodo.' }] };
-  const r = validarCampos(cobro, { monto: validarMonto, metodo: validarMetodo }, { requeridos: ['monto'] });
+  const r = validarCampos(cobro, { monto: validarMonto, metodo: validarMetodo, comprobante: validarComprobante }, { requeridos: ['monto'] });
+  exigirComprobante(r.datos, r.errores, 'comprobante');
   if (r.errores.length) return { errores: r.errores.map((e) => ({ campo: `cobro.${e.campo}`, mensaje: e.mensaje })) };
-  return { valor: { monto: r.datos.monto, metodo: r.datos.metodo ?? 'efectivo' } };
+  return { valor: { monto: r.datos.monto, metodo: r.datos.metodo ?? 'efectivo', comprobante: r.datos.comprobante ?? null } };
+}
+
+const dinero = (n) => `$${(aCentavos(n) / 100).toFixed(2)}`;
+
+/**
+ * Regla del cobro de un pedido AL CONTADO al confirmar la entrega (D2). Pura: el servicio pasa
+ * `obligatorio` = config.cobroContadoObligatorio.
+ * - Con cobro: el monto debe ser exactamente el total (en centavos) -> error en cobro.monto.
+ * - Sin cobro y obligatorio (por defecto): error en cobro.
+ * - Sin cobro y obligatorio = false (SOLO transicion): se cobra el total en efectivo con una observacion que lo marca.
+ * Devuelve { valor: { monto, metodo, comprobante, observacion } } o { error: { campo, mensaje } }.
+ */
+function resolverCobroContado(total, cobro, { obligatorio }) {
+  if (cobro) {
+    if (aCentavos(cobro.monto) !== aCentavos(total)) {
+      return { error: { campo: 'cobro.monto', mensaje: `En un pedido al contado se cobra el total: ${dinero(total)}.` } };
+    }
+    return { valor: { monto: aCentavos(total) / 100, metodo: cobro.metodo, comprobante: cobro.comprobante ?? null, observacion: null } };
+  }
+  if (obligatorio) {
+    return { error: { campo: 'cobro', mensaje: `Indique el cobro de este pedido al contado: ${dinero(total)}.` } };
+  }
+  return { valor: { monto: aCentavos(total) / 100, metodo: 'efectivo', comprobante: null, observacion: OBS_TRANSICION } };
 }
 
 function filtroEnum(valor, campo, lista, errores, destino) {
@@ -138,6 +193,8 @@ function filtrosCuentas(q) {
 
 module.exports = {
   METODOS, TIPOS, ESTADOS_PAGO, ORDENES_CUENTAS,
-  validarMonto, validarFechaPago, validarRegistroPago, validarAnulacion, validarCobroEntrega,
+  OBS_TRANSICION,
+  validarMonto, validarFechaPago, validarComprobante, validarRegistroPago, validarAnulacion, validarCobroEntrega,
+  resolverCobroContado,
   filtrosPagos, filtrosCuentas,
 };

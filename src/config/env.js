@@ -36,6 +36,16 @@ function zonaHoraria(nombre, defecto) {
   return zona;
 }
 
+// Booleano 'true'/'false' (sin importar mayusculas); vacio o ausente -> defecto. Otro valor -> error al arrancar.
+function booleano(nombre, defecto) {
+  const crudo = process.env[nombre];
+  if (crudo === undefined || crudo.trim() === '') return defecto;
+  const t = crudo.trim().toLowerCase();
+  if (t === 'true') return true;
+  if (t === 'false') return false;
+  throw new Error(`Variable de entorno ${nombre} invalida: use true o false.`);
+}
+
 // Nombre del negocio (se imprime en documentos); vacio -> 'DistriGO'.
 function textoConDefecto(valor, defecto) {
   const t = typeof valor === 'string' ? valor.trim() : '';
@@ -67,6 +77,9 @@ module.exports = Object.freeze({
   alertaCaducidadDias: entero('ALERTA_CADUCIDAD_DIAS', 15, { min: 1, max: 365 }),
   negocioNombre: textoConDefecto(process.env.NEGOCIO_NOMBRE, 'DistriGO'),
   zonaHorariaNegocio: zonaHoraria('ZONA_HORARIA_NEGOCIO', 'America/Guayaquil'),
+  // M6 (D2): en un pedido al contado el repartidor debe enviar el cobro por el total. Por defecto true (estricto).
+  // false es SOLO una transicion temporal mientras la app no envie el cobro: el backend lo registra por el total.
+  cobroContadoObligatorio: booleano('COBRO_CONTADO_OBLIGATORIO', true),
   corsOrigenes: (process.env.CORS_ORIGENES || 'http://localhost:5173')
     .split(',').map((o) => o.trim()).filter(Boolean),
 });

@@ -2,6 +2,8 @@
 // Pruebas unitarias puras del Modulo 6 (validaciones de cobros). Sin servidor ni BD.
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
 const { hoyNegocio, sumarDias } = require('../src/utils/fechas');
 const C = require('../src/utils/validacionesCobros');
 const { validarConfirmacion } = require('../src/utils/validacionesDespachos');
@@ -35,13 +37,13 @@ describe('validarRegistroPago', () => {
   test('minimo: pedido_id y monto; completa fecha hoy, efectivo y observacion null', () => {
     const r = C.validarRegistroPago({ pedido_id: 5, monto: 40 });
     assert.deepEqual(r.errores, []);
-    assert.deepEqual(r.datos, { pedido_id: 5, monto: 40, fecha_pago: hoy, metodo: 'efectivo', observacion: null });
+    assert.deepEqual(r.datos, { pedido_id: 5, monto: 40, fecha_pago: hoy, metodo: 'efectivo', comprobante: null, observacion: null });
   });
   test('con todos los campos opcionales', () => {
     const ayer = sumarDias(hoy, -1);
-    const r = C.validarRegistroPago({ pedido_id: '7', monto: 10.5, fecha_pago: ayer, metodo: 'transferencia', observacion: '  dep. 123  ' });
+    const r = C.validarRegistroPago({ pedido_id: '7', monto: 10.5, fecha_pago: ayer, metodo: 'transferencia', comprobante: ' TRX-998877 ', observacion: '  dep. 123  ' });
     assert.deepEqual(r.errores, []);
-    assert.deepEqual(r.datos, { pedido_id: 7, monto: 10.5, fecha_pago: ayer, metodo: 'transferencia', observacion: 'dep. 123' });
+    assert.deepEqual(r.datos, { pedido_id: 7, monto: 10.5, fecha_pago: ayer, metodo: 'transferencia', comprobante: 'TRX-998877', observacion: 'dep. 123' });
   });
   test('obligatorios y cuerpo invalido', () => {
     assert.deepEqual(campos(C.validarRegistroPago({})), ['pedido_id', 'monto']);
@@ -59,6 +61,28 @@ describe('validarRegistroPago', () => {
     assert.ok(r.errores.every((e) => e.mensaje === 'Campo no permitido.'));
     assert.deepEqual(campos(C.validarRegistroPago({ pedido_id: 1, monto: 1, observacion: 'a'.repeat(256) })), ['observacion']);
     assert.deepEqual(C.validarRegistroPago({ pedido_id: 1, monto: 1, observacion: 'a'.repeat(255) }).errores, []);
+  });
+});
+
+describe('comprobante (D7)', () => {
+  test('formato: recorta, vacio -> null, de 3 a 60, solo letras, numeros, espacio y - _ / . #', () => {
+    assert.deepEqual(C.validarComprobante('  TRX/12-3 #a.b_c  '), { valor: 'TRX/12-3 #a.b_c' });
+    assert.deepEqual(C.validarComprobante('abc'), { valor: 'abc' });
+    assert.deepEqual(C.validarComprobante('a'.repeat(60)), { valor: 'a'.repeat(60) });
+    for (const v of [null, undefined, '', '   ']) assert.deepEqual(C.validarComprobante(v), { valor: null }, String(v));
+    assert.match(C.validarComprobante('ab').error, /entre 3 y 60/);
+    assert.match(C.validarComprobante('a'.repeat(61)).error, /entre 3 y 60/);
+    for (const v of ['TRX;123', 'abc\\d', '<b>x</b>', 'ñandú12']) assert.match(C.validarComprobante(v).error, /solo admite/, v);
+    assert.equal(C.validarComprobante(123).error, 'El comprobante debe ser texto.');
+  });
+  test('abono del administrador: obligatorio con transferencia, opcional con efectivo', () => {
+    const sin = C.validarRegistroPago({ pedido_id: 1, monto: 1, metodo: 'transferencia' });
+    assert.deepEqual(sin.errores, [{ campo: 'comprobante', mensaje: 'Indique el número de comprobante de la transferencia.' }]);
+    assert.deepEqual(campos(C.validarRegistroPago({ pedido_id: 1, monto: 1, metodo: 'transferencia', comprobante: '  ' })), ['comprobante']);
+    assert.deepEqual(C.validarRegistroPago({ pedido_id: 1, monto: 1, comprobante: 'REC-001' }).datos.comprobante, 'REC-001');
+    assert.deepEqual(C.validarRegistroPago({ pedido_id: 1, monto: 1, metodo: 'efectivo' }).errores, []);
+    // Un comprobante mal escrito da un solo error (formato), no dos.
+    assert.deepEqual(C.validarRegistroPago({ pedido_id: 1, monto: 1, metodo: 'transferencia', comprobante: 'x;' }).errores.length, 1);
   });
 });
 
@@ -85,10 +109,15 @@ describe('validarConfirmacion con cobro (RF-44)', () => {
     assert.deepEqual(validarConfirmacion(undefined).datos, { observacion: null });
   });
   test('cobro valido; metodo por defecto efectivo', () => {
-    assert.deepEqual(validarConfirmacion({ cobro: { monto: 30 } }).datos, { observacion: null, cobro: { monto: 30, metodo: 'efectivo' } });
-    const r = validarConfirmacion({ observacion: 'ok', cobro: { monto: 25.5, metodo: 'transferencia' } });
+    assert.deepEqual(validarConfirmacion({ cobro: { monto: 30 } }).datos, { observacion: null, cobro: { monto: 30, metodo: 'efectivo', comprobante: null } });
+    const r = validarConfirmacion({ observacion: 'ok', cobro: { monto: 25.5, metodo: 'transferencia', comprobante: 'TRX 77' } });
     assert.deepEqual(r.errores, []);
-    assert.deepEqual(r.datos, { observacion: 'ok', cobro: { monto: 25.5, metodo: 'transferencia' } });
+    assert.deepEqual(r.datos, { observacion: 'ok', cobro: { monto: 25.5, metodo: 'transferencia', comprobante: 'TRX 77' } });
+  });
+  test('transferencia sin comprobante -> cobro.comprobante', () => {
+    const r = validarConfirmacion({ cobro: { monto: 25.5, metodo: 'transferencia' } });
+    assert.deepEqual(r.errores, [{ campo: 'cobro.comprobante', mensaje: 'Indique el número de comprobante de la transferencia.' }]);
+    assert.deepEqual(campos(validarConfirmacion({ cobro: { monto: 5, comprobante: 'x' } })), ['cobro.comprobante']);
   });
   test('errores nombrados cobro.*', () => {
     assert.deepEqual(campos(validarConfirmacion({ cobro: {} })), ['cobro.monto']);
@@ -130,5 +159,59 @@ describe('filtrosCuentas', () => {
   });
   test('invalidos', () => {
     assert.deepEqual(campos(C.filtrosCuentas({ ruta_id: '0', estado: 'x', incluir_sin_saldo: 'si', orden: 'fecha' })), ['ruta_id', 'estado', 'incluir_sin_saldo', 'orden']);
+  });
+});
+
+describe('resolverCobroContado (D2): los dos modos de COBRO_CONTADO_OBLIGATORIO', () => {
+  const estricto = { obligatorio: true };
+  const transicion = { obligatorio: false };
+  test('con cobro por el total exacto: se acepta en los dos modos', () => {
+    for (const modo of [estricto, transicion]) {
+      assert.deepEqual(C.resolverCobroContado(25.5, { monto: 25.5, metodo: 'efectivo', comprobante: null }, modo),
+        { valor: { monto: 25.5, metodo: 'efectivo', comprobante: null, observacion: null } });
+      assert.deepEqual(C.resolverCobroContado(0.3, { monto: 0.1 + 0.2, metodo: 'transferencia', comprobante: 'TRX-1' }, modo).valor,
+        { monto: 0.3, metodo: 'transferencia', comprobante: 'TRX-1', observacion: null });
+    }
+  });
+  test('con cobro distinto del total: error en cobro.monto en los dos modos', () => {
+    for (const modo of [estricto, transicion]) {
+      for (const monto of [25.49, 25.51, 10]) {
+        assert.deepEqual(C.resolverCobroContado(25.5, { monto, metodo: 'efectivo', comprobante: null }, modo),
+          { error: { campo: 'cobro.monto', mensaje: 'En un pedido al contado se cobra el total: $25.50.' } });
+      }
+    }
+  });
+  test('sin cobro, modo estricto (por defecto): error en cobro', () => {
+    assert.deepEqual(C.resolverCobroContado(25.5, undefined, estricto),
+      { error: { campo: 'cobro', mensaje: 'Indique el cobro de este pedido al contado: $25.50.' } });
+  });
+  test('sin cobro, modo transicion: se cobra el total en efectivo y queda marcado', () => {
+    assert.deepEqual(C.resolverCobroContado(25.5, undefined, transicion),
+      { valor: { monto: 25.5, metodo: 'efectivo', comprobante: null, observacion: C.OBS_TRANSICION } });
+    assert.equal(C.OBS_TRANSICION, 'Cobro registrado sin datos de la app (transición M6)');
+  });
+});
+
+describe('config COBRO_CONTADO_OBLIGATORIO', () => {
+  // Proceso aparte con la variable fijada explicitamente (dotenv no pisa variables que ya existen).
+  const leer = (valor) => execFileSync(process.execPath, ['-e', 'console.log(require("./src/config/env").cobroContadoObligatorio)'], {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, JWT_SECRET: 'x'.repeat(40), COBRO_CONTADO_OBLIGATORIO: valor },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  test('vacio o espacios -> true (estricto por defecto)', () => {
+    assert.equal(leer(''), 'true');
+    assert.equal(leer('   '), 'true');
+  });
+  test('true / false sin importar mayusculas', () => {
+    assert.equal(leer('true'), 'true');
+    assert.equal(leer('TRUE'), 'true');
+    assert.equal(leer('false'), 'false');
+    assert.equal(leer(' False '), 'false');
+  });
+  test('otro valor -> el servidor no arranca', () => {
+    assert.throws(() => leer('si'), /COBRO_CONTADO_OBLIGATORIO invalida/);
+    assert.throws(() => leer('0'), /COBRO_CONTADO_OBLIGATORIO invalida/);
   });
 });
