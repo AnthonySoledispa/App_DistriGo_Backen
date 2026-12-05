@@ -78,6 +78,16 @@ async function pedido(clienteId, { total = 100, tipo = 'credito', estado = 'entr
   return id;
 }
 
+/** Pedido a credito DESPACHADO hoy al repartidor temporal (asignacion directa en BD, sin stock). */
+let asigHoy; // una sola asignacion por ruta y dia (uq_asig_ruta_fecha)
+async function despachadoAlRepartidor(clienteId, total) {
+  const asig = asigHoy ??= (await query('INSERT INTO asignaciones_ruta (ruta_id, repartidor_id, fecha, creado_por) VALUES (?, ?, ?, ?)',
+    [rutaId, rep.id, hoy(), adminId])).insertId;
+  const id = await pedido(clienteId, { total, estado: 'despachado' });
+  await query('UPDATE pedidos SET asignacion_id = ?, despachado_en = UTC_TIMESTAMP() WHERE id = ?', [asig, id]);
+  return id;
+}
+
 const abonar = (cuerpo, token) => api('POST', '/pagos', { cuerpo, token });
 const filasPago = async (pedidoId) => Number((await query('SELECT COUNT(*) AS n FROM pagos WHERE pedido_id = ?', [pedidoId]))[0].n);
 
@@ -102,6 +112,7 @@ describe('Modulo 6 (B7): /pagos y /cuentas-por-cobrar', () => {
       await query(`DELETE FROM pagos WHERE pedido_id IN ${ped}`, [marca]);
       await query(`DELETE FROM pedido_estados WHERE pedido_id IN ${ped}`, [marca]);
       await query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [marca]);
+      if (rep) await query('DELETE FROM asignaciones_ruta WHERE repartidor_id = ?', [rep.id]);
       await query('DELETE FROM clientes WHERE nombre LIKE ?', [marca]);
       await query('DELETE FROM rutas WHERE nombre LIKE ?', [marca]);
       if (rep) {
@@ -346,5 +357,72 @@ describe('Modulo 6 (B7): /pagos y /cuentas-por-cobrar', () => {
     const no = await api('GET', '/cuentas-por-cobrar/999999999');
     assert.deepEqual([no.estado, no.json.codigo], [404, 'CLIENTE_NO_ENCONTRADO']);
     assert.equal((await api('GET', '/cuentas-por-cobrar/abc')).estado, 400);
+  });
+
+  // ---- B8: reglas aplicadas por endpoint (RF-42/RB-03 con concurrencia, RNF-01, RNF-03, transacciones) ----
+
+  test('B8 RF-42 por HTTP: 5 abonos simultaneos de 30 sobre saldo 100 -> 3 entran y 2 reciben 409; suma 90 <= total', async () => {
+    const p = await pedido(await tienda());
+    const rs = await Promise.all(Array.from({ length: 5 }, () => abonar({ pedido_id: p, monto: 30 })));
+    assert.deepEqual(rs.map((r) => r.estado).sort(), [201, 201, 201, 409, 409]);
+    assert.ok(rs.filter((r) => r.estado === 409).every((r) => r.json.codigo === 'ABONO_EXCEDE_SALDO' && r.json.detalles.saldo_pedido === 10));
+    const suma = (await query("SELECT COALESCE(SUM(monto), 0) AS s FROM pagos WHERE pedido_id = ? AND estado = 'valido'", [p]))[0].s;
+    assert.equal(Number(suma), 90);
+  });
+
+  test('B8 abono y anulacion simultaneos por HTTP: sin deadlock (sin 500) y saldo coherente con los pagos validos', async () => {
+    const c = await tienda();
+    const p = await pedido(c);
+    const previo = (await abonar({ pedido_id: p, monto: 70 })).json.data.pago;
+    const [anul, nuevo] = await Promise.all([
+      api('PATCH', `/pagos/${previo.id}/anular`, { cuerpo: { motivo: 'carrera de prueba' } }),
+      abonar({ pedido_id: p, monto: 40 }),
+    ]);
+    assert.equal(anul.estado, 200, anul.texto);
+    assert.ok([201, 409].includes(nuevo.estado), nuevo.texto); // 409 si el abono llego antes que la anulacion (70 + 40 > 100)
+    const validos = Number((await query("SELECT COALESCE(SUM(monto), 0) AS s FROM pagos WHERE pedido_id = ? AND estado = 'valido'", [p]))[0].s);
+    assert.equal(validos, nuevo.estado === 201 ? 40 : 0);
+    const d = (await api('GET', `/pedidos/${p}`)).json.data;
+    assert.deepEqual([d.cobro.pagado, d.cobro.saldo], [validos, 100 - validos]);
+    assert.equal((await api('GET', `/clientes/${c}`)).json.data.saldo_pendiente, 100 - validos);
+  });
+
+  test('B8 transacciones: abono del administrador y confirmacion con abono del repartidor a la vez -> nunca se cobra de mas', async () => {
+    const p = await despachadoAlRepartidor(await tienda(), 100);
+    const [conf, adm] = await Promise.all([
+      api('PATCH', `/repartidor/entregas/${p}/confirmar`, { token: rep.token, cuerpo: { cobro: { monto: 60 } } }),
+      abonar({ pedido_id: p, monto: 50 }),
+    ]);
+    assert.equal(conf.estado, 200, conf.texto);
+    // El administrador llega antes (pedido aun despachado) -> PEDIDO_NO_ABONABLE; o despues -> 60 + 50 > 100 -> ABONO_EXCEDE_SALDO.
+    assert.equal(adm.estado, 409, adm.texto);
+    assert.ok(['PEDIDO_NO_ABONABLE', 'ABONO_EXCEDE_SALDO'].includes(adm.json.codigo));
+    const pagos = await query('SELECT tipo, monto, cobrado_por FROM pagos WHERE pedido_id = ?', [p]);
+    assert.deepEqual(pagos, [{ tipo: 'abono', monto: 60, cobrado_por: rep.id }]);
+    const ok = await abonar({ pedido_id: p, monto: 40 }); // ahora entregado, saldo 40 exacto
+    assert.equal(ok.estado, 201, ok.texto);
+    assert.deepEqual([ok.json.data.pedido.saldo, ok.json.data.pago.cobrado_por], [0, adminId]);
+  });
+
+  test('B8 RNF-01: el administrador no puede confirmar ni cobrar entregas (403) y no se crea pago', async () => {
+    const p = await despachadoAlRepartidor(await tienda(), 20);
+    const r = await api('PATCH', `/repartidor/entregas/${p}/confirmar`, { cuerpo: { cobro: { monto: 20 } } });
+    assert.deepEqual([r.estado, r.json.codigo], [403, 'ACCESO_DENEGADO']);
+    assert.equal(await filasPago(p), 0);
+    assert.equal((await query('SELECT estado FROM pedidos WHERE id = ?', [p]))[0].estado, 'despachado');
+  });
+
+  test('B8 RNF-03: cobrado_por y anulado_por salen del token aunque el cuerpo diga otra cosa; ninguna ruta borra pagos', async () => {
+    const p = await pedido(await tienda());
+    assert.equal((await abonar({ pedido_id: p, monto: 5, cobrado_por: rep.id })).estado, 400);
+    const pago = (await abonar({ pedido_id: p, monto: 5 })).json.data.pago;
+    const an = await api('PATCH', `/pagos/${pago.id}/anular`, { cuerpo: { motivo: 'prueba token', anulado_por: rep.id } });
+    assert.deepEqual([an.estado, an.json.errores[0].campo], [400, 'anulado_por']);
+    const ok = await api('PATCH', `/pagos/${pago.id}/anular`, { cuerpo: { motivo: 'prueba token' } });
+    assert.deepEqual([ok.json.data.pago.cobrado_por, ok.json.data.pago.anulado_por], [adminId, adminId]);
+    for (const ruta of [`/pagos/${pago.id}`, `/pagos/${pago.id}/anular`, '/pagos']) {
+      assert.equal((await api('DELETE', ruta)).estado, 404, ruta);
+    }
+    assert.equal(await filasPago(p), 1);
   });
 });
