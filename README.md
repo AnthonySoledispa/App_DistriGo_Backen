@@ -5,14 +5,15 @@ API REST (Node.js + Express + MySQL). Ver `AGENTES.md` para el contexto del proy
 ## Comandos
 
 - `npm start`: arranca la API (usa `.env`, ver `.env.example`).
-- `npm test`: pruebas de los modulos 1 a 5 (secuenciales; cada suite HTTP levanta su propio servidor). Ver "Pruebas del Modulo 4" y "Pruebas del Modulo 5".
+- `npm test`: pruebas de los modulos 1 a 6 (secuenciales; cada suite HTTP levanta su propio servidor). Ver "Pruebas del Modulo 4", "Pruebas del Modulo 5" y "Pruebas del Modulo 6".
 - `npm run crear-admin`: crea el primer administrador.
 - `npm run limpiar:e2e`: borra los datos de pruebas E2E del panel (ver abajo).
 
 ## Base de datos
 
 Scripts en `database/`, ejecutados con root: `00_usuario_bd.sql`, `01_schema_modulo1.sql`, `02_schema_modulo2.sql`, `03_schema_modulo3.sql`,
-`04_schema_modulo4.sql`, `05_schema_modulo5.sql` (idempotentes). Ejemplo: `Get-Content -Raw .\database\04_schema_modulo4.sql | & C:\xampp\mysql\bin\mysql.exe -u root`.
+`04_schema_modulo4.sql`, `05_schema_modulo5.sql`, `06_schema_modulo6.sql` y `06b_ajustes_modulo6.sql` (idempotentes; el 06b se ejecuta
+con un respaldo previo porque usa ALTER TABLE). Ejemplo: `Get-Content -Raw .\database\04_schema_modulo4.sql | & C:\xampp\mysql\bin\mysql.exe -u root`.
 
 ## Modulo 4: pedidos
 
@@ -73,9 +74,66 @@ Requieren BD con los scripts 00 a 05 y `TEST_ADMIN_*` / `TEST_REPARTIDOR_*` en `
 
 P5-30 (FK y CHECK de movimientos) esta en `tests/modulo5.catalogo.test.js` (transaccion con ROLLBACK); P5-35 (regresion de los modulos 1 a 4) es `npm test` completo.
 
+## Modulo 6: ventas y cobros
+
+Requiere ejecutar `database/06_schema_modulo6.sql` (tabla `pagos` y relleno del pago de contado de los pedidos al contado ya
+entregados) y despues `database/06b_ajustes_modulo6.sql` (columna `comprobante` y un solo pago de contado valido por pedido).
+Variable de `.env` (ver `.env.example`): `COBRO_CONTADO_OBLIGATORIO` (`true` por defecto). Con `true`, confirmar una entrega al
+contado exige el `cobro` por el total; `false` es solo una transicion mientras la app movil no envie el cobro (se registra el total
+en efectivo con la observacion "Cobro registrado sin datos de la app (transición M6)"). Cualquier otro valor impide arrancar.
+
+Reglas:
+- Un pago pertenece siempre a un pedido. Nunca se borra: el administrador lo anula con motivo (quien, cuando y motivo quedan guardados).
+  Los pagos de contado no se anulan.
+- Saldo de la tienda (RF-41) = pedidos a credito no cancelados (pendiente, despachado y entregado) menos sus pagos validos. Un abono
+  libera credito al momento (RB-02).
+- Abono del administrador: solo a pedidos a credito ya entregados, monto > 0 con 2 decimales como maximo y <= saldo del pedido
+  (409 `ABONO_EXCEDE_SALDO`, RF-42), fecha no futura ni anterior al dia de la entrega. Transferencia exige `comprobante`.
+- El repartidor ve solo el cobro de ESE pedido (total, cobrado, por cobrar), nunca el saldo, el limite ni el credito de la tienda.
+- Orden de bloqueos: toda operacion que toca pagos bloquea primero el pedido; ninguna bloquea cliente ni productos (sin deadlocks con
+  crear o despachar pedidos).
+
+| Metodo y ruta | Rol | Errores principales |
+|---|---|---|
+| `GET /api/pagos?desde=&hasta=&cliente_id=&pedido_id=&cobrado_por=&tipo=&metodo=&estado=&pagina=&limite=` | administrador | 400. Devuelve `{items, total, pagina, limite, resumen:{total_valido}}` (sin anulados) |
+| `GET /api/pagos/:id` | administrador | 400, 404 `PAGO_NO_ENCONTRADO` |
+| `POST /api/pagos` (`{pedido_id, monto, fecha_pago?, metodo?, comprobante?, observacion?}`) | administrador | 400, 404 `PEDIDO_NO_ENCONTRADO`, 409 `PEDIDO_NO_ABONABLE`, 409 `ABONO_EXCEDE_SALDO`. 201 `{pago, pedido, tienda}` |
+| `PATCH /api/pagos/:id/anular` (`{motivo}`, 3 a 255) | administrador | 400, 404, 409 `PAGO_YA_ANULADO`, 409 `PAGO_NO_ANULABLE` (contado) |
+| `GET /api/cuentas-por-cobrar?buscar=&ruta_id=&estado=&incluir_sin_saldo=&orden=saldo\|antiguedad\|nombre` | administrador | 400. Saldo exigible (entregados) y por entregar, antiguedad y ultimo pago |
+| `GET /api/cuentas-por-cobrar/:id` | administrador | 400, 404 `CLIENTE_NO_ENCONTRADO`. Tienda, pedidos con saldo y 10 pagos recientes |
+| `PATCH /api/repartidor/entregas/:id/confirmar` (`{observacion?, cobro?:{monto, metodo?, comprobante?}}`) | repartidor | lo del M5 + 400 en `cobro.*`, 409 `ABONO_EXCEDE_SALDO`, 409 `COBRO_YA_REGISTRADO` |
+| `GET /api/repartidor/entregas/:id` y `GET /api/repartidor/ruta-hoy` | repartidor | la entrega trae `cobro`; el resumen trae `cobrado_hoy` (sus pagos validos de hoy) |
+| `GET /api/pedidos/:id` | administrador | el detalle trae `cobro: {total, pagado, saldo, abonable, pagos}` |
+
+No hay PUT ni DELETE en `/api/pagos`: 404 `ENDPOINT_NO_ENCONTRADO`.
+
+Flujo de cobro:
+1. Contado: el repartidor confirma la entrega con `cobro.monto` = total. Entrega y pago van en la misma transaccion; si el cobro
+   falla, el pedido sigue despachado y no queda pago.
+2. Credito: al confirmar puede registrar un abono opcional (<= total). El resto lo abona despues el administrador en `POST /api/pagos`.
+3. Un abono mal registrado se anula (`PATCH /api/pagos/:id/anular`) y se registra de nuevo.
+
+## Pruebas del Modulo 6
+
+Requieren BD con los scripts 00 a 06b y `TEST_ADMIN_*` en `.env` (los repartidores son temporales).
+
+| Archivo | Que prueba | Puerto |
+|---|---|---|
+| `tests/modulo6.unit.test.js` | Validadores de cobros, regla de cobro de contado y `COBRO_CONTADO_OBLIGATORIO` | sin servidor |
+| `tests/modulo6.modelos.test.js` | Modelo `pago` (transaccion con ROLLBACK) | sin servidor |
+| `tests/modulo6.saldo.test.js` | Saldo real, RB-02 y bloqueos pedido/abono | sin servidor |
+| `tests/modulo6.servicio.test.js` | Servicio de cobros y concurrencia (P6-03 a P6-12, P6-20 a P6-22, P6-26, P6-27) | sin servidor |
+| `tests/modulo6.esquema.test.js` | CHECK, FK y relleno idempotente del script 06 (P6-30, P6-31; transaccion con ROLLBACK, sin DDL) | sin servidor |
+| `tests/modulo6.limpieza.test.js` | Limpieza E2E con pagos (P6-32) | sin servidor |
+| `tests/modulo6.pagos.test.js` | `/pagos` y `/cuentas-por-cobrar`, permisos y reglas por endpoint (P6-01 a P6-12, P6-16 a P6-18) | 3117 |
+| `tests/modulo6.cuentas.test.js` | Saldo real en tiendas y compras (P6-13 a P6-15), concurrencia con pedidos y despachos (P6-29), rendimiento < 3 s (P6-33) | 3118 |
+| `tests/modulo6.repartidor.test.js` | Cobro al confirmar, `cobro` en entregas y pedidos, `cobrado_hoy` (P6-19 a P6-25, P6-28); 3120 arranca con `COBRO_CONTADO_OBLIGATORIO=false` | 3119, 3120 |
+
+P6-34 (regresion de los modulos 1 a 5) es `npm test` completo.
+
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
 
-Script `scripts/limpiar-datos-e2e.js`. En una sola transaccion borra, en este orden: `movimientos_inventario` cuyo `referencia_id` sea un
+Script `scripts/limpiar-datos-e2e.js`. En una sola transaccion borra, en este orden: `pagos` de los pedidos E2E, `movimientos_inventario` cuyo `referencia_id` sea un
 pedido E2E, `pedido_estados`, `pedido_detalle` y `pedidos` (los de una tienda `E2E ` o con alguna linea de un producto E2E),
 `asignaciones_ruta` de rutas `E2E ` (si una de ellas tiene un pedido REAL, la limpieza se aborta con un error, se revierte todo y sale con codigo 1), `clientes` y `rutas` cuyo nombre empiece por `E2E `
 (tiendas reales en una ruta E2E quedan sin ruta), y `movimientos_inventario`, `lotes`, `productos`, `categorias` y `unidades_medida`
