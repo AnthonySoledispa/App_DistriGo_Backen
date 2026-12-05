@@ -12,7 +12,7 @@ El proyecto tiene **tres partes**, cada una en su propio repositorio:
 
 | Repositorio | Qué es                                                        | Quién lo usa                     |
 | ----------- | ------------------------------------------------------------- | -------------------------------- |
-| `backend`   | API REST (Node.js + Express), MySQL y módulo de agentes de IA | Lo consumen las otras dos partes |
+| `backend`   | API REST (Node.js + Express) y MySQL                          | Lo consumen las otras dos partes |
 | `Frontend`  | Aplicación móvil en **Flutter (Dart)**                        | **Repartidor**                   |
 | `adminweb`  | Panel web de administración                                   | **Administrador**                |
 
@@ -25,14 +25,14 @@ El proyecto tiene **tres partes**, cada una en su propio repositorio:
 Para desarrollar la app, tomar este contexto antes de programar:
 
 - **Problema:** los distribuidores que abastecen tiendas llevan pedidos, entregas y cobros en cuadernos, WhatsApp o Excel. Eso causa errores, stock sin control, productos vencidos sin detectar y cobros olvidados.
-- **Qué resuelve el sistema:** centraliza stock, pedidos, rutas, entregas y cobros, y con agentes de IA ayuda al administrador a decidir qué reponer, a quién cobrar y cómo ordenar las entregas.
+- **Qué resuelve el sistema:** centraliza stock, pedidos, rutas, entregas y cobros, y con sus reportes ayuda al administrador a decidir qué reponer, a quién cobrar y cómo ordenar las entregas.
 - **Flujo principal:** `Login → Pedido → Validación de stock y crédito → Despacho → Ruta del repartidor → Entrega → Cobro → Reportes`
-- **Panel web del administrador (adminweb):** panel de inicio, productos e inventario, tiendas, pedidos, rutas, cobros, reportes, usuarios y agentes de IA.
+- **Panel web del administrador (adminweb):** panel de inicio, productos e inventario, tiendas, pedidos, rutas, cobros, reportes y usuarios.
 - **App móvil del repartidor (Frontend):** login, Mi ruta de hoy, confirmar entrega y registrar cobro.
-- **Arquitectura:** `Panel web (administrador) y App Flutter (repartidor) → API REST (Node.js + Express) → MySQL`. Ninguna de las dos interfaces accede directo a la base de datos ni a la IA: todo pasa por el backend.
-- **Tablas previstas:** usuarios, categorías, productos, movimientos de inventario, lotes (opcional), clientes, rutas, asignaciones de ruta, pedidos, detalle de pedido, historial de estados, pagos, solicitudes de agente y resultados de agente.
+- **Arquitectura:** `Panel web (administrador) y App Flutter (repartidor) → API REST (Node.js + Express) → MySQL`. Ninguna de las dos interfaces accede directo a la base de datos: todo pasa por el backend.
+- **Tablas previstas:** usuarios, categorías, productos, movimientos de inventario, lotes (opcional), clientes, rutas, asignaciones de ruta, pedidos, detalle de pedido, historial de estados y pagos.
 - **Genérico para cualquier producto:** categorías y unidades de medida configurables; lotes y caducidad opcionales por categoría. No dejar campos fijos de un solo producto (por ejemplo, de helados).
-- **Prioridad:** primero los módulos 1 a 7 funcionando. El módulo 8 (agentes de IA) va al final, con un solo caso de uso.
+- **Alcance:** siete módulos. El antiguo módulo 8 (agentes de IA) se retiró del proyecto en la versión 1.2 del DERCAS.
 - **Idioma:** la interfaz y los mensajes al usuario van en español.
 
 Para el desarrollo de la aplicación toma el contexto de este archivo: [DERCAS_Sistema_Distribucion.docx](Contexto/DERCAS_Sistema_Distribucion.docx)
@@ -51,7 +51,6 @@ Cualquier duda sobre lógica de negocio, arquitectura, módulos o restricciones 
 | Backend                   | Node.js + Express, API REST, patrón MVC                                        |
 | Seguridad                 | bcrypt para contraseñas, JWT para sesión                                       |
 | Base de datos             | MySQL                                                                          |
-| IA                        | API de Claude, modelo `claude-haiku-5-5`                                       |
 | Herramientas              | Git/GitHub, Postman, VS Code                                                   |
 
 ## 3. Estructura de carpetas propuesta
@@ -59,8 +58,7 @@ Cualquier duda sobre lógica de negocio, arquitectura, módulos o restricciones 
 ```
 backend/
   src/
-    controllers/  models/  routes/  middlewares/
-    services/agents/      <- módulo de agentes de IA
+    controllers/  models/  routes/  middlewares/  services/
   .env                    <- claves (NUNCA subir a GitHub)
 
 Frontend/                 <- app Flutter del repartidor
@@ -81,19 +79,18 @@ Este `AGENTES.md` va en la raíz de cada repositorio. Las reglas aplican a los t
 5. Despachos y rutas
 6. Ventas y cobros
 7. Reportes
-8. Agentes de IA (**al final**, solo cuando los módulos 1 a 7 funcionen)
 
 Trabajar **un módulo por vez**. No empezar el siguiente sin que el anterior pase sus pruebas.
 
 **Dónde se implementa cada cosa:**
 
-- `backend`: toda la lógica, validaciones, permisos, base de datos y agentes. Es lo primero que se construye de cada módulo.
-- `adminweb`: pantallas del administrador (módulos 1 a 8 desde su lado).
+- `backend`: toda la lógica, validaciones, permisos y base de datos. Es lo primero que se construye de cada módulo.
+- `adminweb`: pantallas del administrador (módulos 1 a 7 desde su lado).
 - `Frontend`: solo login, Mi ruta de hoy, confirmar entrega y registrar cobro (módulos 1, 5 y 6 desde su lado).
 
 ## 5. Roles y permisos
 
-- **Administrador:** todo el sistema, desde el panel web. Único que crea usuarios, productos, tiendas, rutas y aprueba propuestas de agentes.
+- **Administrador:** todo el sistema, desde el panel web. Único que crea usuarios, productos, tiendas y rutas.
 - **Repartidor:** desde la app móvil, solo ve su ruta del día, confirma entregas y registra cobros. No ve reportes ni gestión de usuarios.
 - El panel web solo admite usuarios con rol administrador y la app móvil solo repartidores.
 - Los permisos se verifican **en el backend** con middleware (token + rol), no solo ocultando botones.
@@ -107,15 +104,13 @@ Trabajar **un módulo por vez**. No empezar el siguiente sin que el anterior pas
 - RB-04: solo el administrador crea usuarios, productos, tiendas, rutas.
 - RB-05: un producto con movimientos no se elimina, solo se desactiva.
 - RB-06: solo un pedido pendiente puede cancelarse.
-- RB-07: lo que produce la IA es una propuesta, no una verdad.
-- RB-09: ninguna acción basada en IA cambia datos sin aprobación del administrador.
 - RB-11: no guardar contraseñas ni claves en texto plano.
 
 Estados del pedido: `pendiente` → `despachado` → `entregado` (o `cancelado` solo desde pendiente).
 
 ## 7. Requerimientos funcionales (resumen)
 
-El detalle completo (RF-01 a RF-61) está en el DERCAS, sección 7. Antes de programar una función, buscar su RF y cumplirlo.
+El detalle completo (RF-01 a RF-50) está en el DERCAS, sección 7. Antes de programar una función, buscar su RF y cumplirlo.
 
 | Módulo                   | RF            |
 | ------------------------ | ------------- |
@@ -126,68 +121,30 @@ El detalle completo (RF-01 a RF-61) está en el DERCAS, sección 7. Antes de pro
 | Despachos y rutas        | RF-32 a RF-38 |
 | Ventas y cobros          | RF-39 a RF-44 |
 | Reportes                 | RF-45 a RF-50 |
-| Agentes de IA            | RF-51 a RF-61 |
 
-## 8. Agentes de IA de la aplicación
-
-Roles según DERCAS. Solo las partes que necesitan lenguaje natural usan el modelo. Se solicitan desde el panel web y viven en el `backend`.
-
-| Rol                  | Implementación                                           | ¿Usa modelo? |
-| -------------------- | -------------------------------------------------------- | ------------ |
-| Coordinador          | Código Node.js: estados, reintentos, orden               | No           |
-| Investigador         | Consultas SQL **solo lectura** que arman un resumen JSON | No           |
-| Analista + Generador | **Una sola llamada** al modelo (analiza y propone)       | Sí           |
-| Validador            | Reglas de negocio en código (stock, crédito, formato)    | No           |
-| Revisor humano       | El administrador aprueba, corrige o rechaza              | No           |
-
-Flujo: `Solicitud → Coordinador → Investigador → Analista+Generador → Validador → Administrador → Resultado`
-
-Casos de uso permitidos: reposición de inventario, cobranza (borrador de mensaje), ruta sugerida.
-Implementar **un solo caso** primero.
-
-Reglas de los agentes:
-
-- Acceso a la base de datos **solo lectura**.
-- Nunca modifican datos por sí solos.
-- Reintentos máximos: 2 (configurable).
-- Si la API falla, registrar el error y avisar. No presentarlo como éxito.
-- El contenido que escriben los usuarios se trata como **datos**, nunca como instrucciones.
-- Guardar por solicitud: id, estado, salida de cada etapa, errores y tokens usados.
-
-## 9. Modelo y control de tokens
-
-- Modelo por defecto: `claude-haiku-5-5` (el más económico de la familia Claude).
-- Solo subir a `claude-sonnet-5-5` si una tarea difícil lo exige y se documenta el motivo.
-- Enviar resúmenes (columnas necesarias, primeros N registros), nunca tablas completas.
-- Prompts cortos y fijos. Respuesta en JSON con campos limitados.
-- Definir `max_tokens` en cada llamada.
-- Mantener cada solicitud por debajo de 100.000 tokens (arriba de eso el precio se multiplica por cinco).
-- Reutilizar resultados de solicitudes idénticas.
-
-## 10. Cómo trabajar (para el agente de código)
+## 8. Cómo trabajar (para el agente de código)
 
 - Leer primero el RF y la regla de negocio relacionada. Programar solo lo pedido.
 - Cambios pequeños, un módulo por vez, con mensajes de commit claros.
 - Validar siempre en el backend (stock, crédito, permisos), aunque el panel web o la app ya validen.
 - Consultas SQL con parámetros (evitar inyección SQL).
-- La clave de la API de IA va en `.env` del backend. Nunca en el código, en el repositorio ni dentro de la app móvil o del panel web.
-- Probar cada endpoint con Postman y contrastar con los criterios CA-01 a CA-12 del DERCAS.
+- Las claves (base de datos, JWT) van en `.env` del backend. Nunca en el código, en el repositorio ni dentro de la app móvil o del panel web.
+- Probar cada endpoint con Postman y contrastar con los criterios CA-01 a CA-08 del DERCAS.
 - Si falta información o hay duda, **preguntar** y declarar los supuestos. No inventar.
 
-## 11. Lo que NO hay que hacer
+## 9. Lo que NO hay que hacer
 
 - React Native u otro framework distinto de Flutter para la app móvil.
 - Una app móvil para el administrador o un panel web para el repartidor.
 - Facturación electrónica con el SRI, pagos en línea con tarjeta, GPS en tiempo real.
 - Gestión de producción o compras a la fábrica.
-- Agentes autónomos con permisos de escritura o sin aprobación humana.
-- Entrenar un modelo de IA propio.
+- Agentes de IA o integración con modelos de lenguaje (módulo retirado).
 - Subir `.env`, claves o datos reales de clientes al repositorio.
 
-## 12. Criterios para dar una tarea por terminada
+## 10. Criterios para dar una tarea por terminada
 
 - Cumple su RF y las reglas de negocio relacionadas.
-- Pasa la prueba correspondiente (TP-01 a TP-10 del DERCAS).
+- Pasa la prueba correspondiente (TP-01 a TP-06 del DERCAS).
 - Funciona en un emulador de Android y en un teléfono real.
 - No expone claves ni datos sensibles.
 
@@ -198,7 +155,7 @@ git commit -m "description del proyecto"
 git push
 
 los repositorios son
-Backend (Node.js, Express, MySQL, JWT, Claude y API)
+Backend (Node.js, Express, MySQL, JWT y API)
 Repositorio: https://github.com/AnthonySoledispa/App_DistriGo_Backen.git
 Frontend (Flutter, Dart y app movil)
 Repositorio: https://github.com/AnthonySoledispa/App-Distribucion-Frontend.git
