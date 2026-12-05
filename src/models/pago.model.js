@@ -165,7 +165,7 @@ async function cuentas(filtros = {}, conexion) {
      FROM clientes c
      LEFT JOIN rutas r ON r.id = c.ruta_id
      LEFT JOIN (
-       SELECT p.cliente_id, p.estado, p.fecha_pedido, p.total - COALESCE(pg.pagado, 0) AS saldo
+       SELECT p.cliente_id, p.estado, p.fecha_pedido, GREATEST(p.total - COALESCE(pg.pagado, 0), 0) AS saldo
        FROM pedidos p LEFT JOIN (${PAGADO_POR_PEDIDO}) pg ON pg.pedido_id = p.id
        WHERE ${CREDITO_VIGENTE}
      ) s ON s.cliente_id = c.id

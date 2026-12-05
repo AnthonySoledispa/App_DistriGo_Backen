@@ -1,6 +1,12 @@
 'use strict';
 const { ejecutar } = require('../config/db');
 
+// Pagado valido por pedido (M6). El saldo de un pedido a credito vigente es total - pagado, nunca negativo: si por un
+// dato inconsistente un pedido tuviera mas pagos que su total, ese exceso NO reduce la deuda de otros pedidos.
+// Que la suma de pagos validos no supere el total lo garantiza cobros.service con el pedido bloqueado.
+const PAGADO_POR_PEDIDO = "SELECT pedido_id, SUM(monto) AS pagado FROM pagos WHERE estado = 'valido' GROUP BY pedido_id";
+const SALDO_PEDIDO = 'GREATEST(p.total - COALESCE(pg.pagado, 0), 0)';
+
 // Repartidor efectivo (D3): quien entrego (entregado_por) si el pedido ya esta entregado; si no, el de la asignacion.
 // Asi reasignar la ruta despues solo cambia las entregas PENDIENTES. Sin entregado_por (dato antiguo) cae a la asignacion.
 const REPARTIDOR_EFECTIVO = "(CASE WHEN p.estado = 'entregado' AND p.entregado_por IS NOT NULL THEN p.entregado_por ELSE a.repartidor_id END)";
@@ -194,7 +200,7 @@ async function lineasDe(pedidoId, conexion) {
   }));
 }
 
-/** Historial de compras de un cliente. saldo = total si es credito y no esta cancelado; si no, 0. */
+/** Historial de compras de un cliente. saldo = total - pagos validos si es credito y no esta cancelado; si no, 0 (M6). */
 async function listarPorCliente(clienteId, { desde, hasta, pagina = 1, limite = 20 } = {}, conexion) {
   const cond = ['p.cliente_id = ?']; const params = [clienteId];
   if (desde) { cond.push('p.fecha_pedido >= ?'); params.push(desde); }
@@ -204,8 +210,8 @@ async function listarPorCliente(clienteId, { desde, hasta, pagina = 1, limite = 
   const total = await ejecutar(conexion, `SELECT COUNT(*) AS total FROM pedidos p ${donde}`, params);
   const filas = await ejecutar(conexion,
     `SELECT p.id AS pedido_id, p.creado_en AS fecha, p.estado, p.tipo_pago, p.total,
-        CASE WHEN p.tipo_pago = 'credito' AND p.estado <> 'cancelado' THEN p.total ELSE 0 END AS saldo
-     FROM pedidos p ${donde}
+        CASE WHEN p.tipo_pago = 'credito' AND p.estado <> 'cancelado' THEN ${SALDO_PEDIDO} ELSE 0 END AS saldo
+     FROM pedidos p LEFT JOIN (${PAGADO_POR_PEDIDO}) pg ON pg.pedido_id = p.id ${donde}
      ORDER BY p.creado_en DESC, p.id DESC LIMIT ${Number(limite)} OFFSET ${Number(desplazamiento)}`, params);
   const items = filas.map((f) => ({
     pedido_id: f.pedido_id, numero: formatearNumero(f.pedido_id), fecha: f.fecha, estado: f.estado,
@@ -214,15 +220,20 @@ async function listarPorCliente(clienteId, { desde, hasta, pagina = 1, limite = 
   return { items, total: Number(total[0].total) };
 }
 
-/** Map(cliente_id -> saldo de credito) en una sola consulta; los clientes sin credito vigente no aparecen. */
+/**
+ * Map(cliente_id -> saldo de credito) en una sola consulta; los clientes sin credito vigente no aparecen.
+ * Saldo (RF-41, M6) = suma de pedidos a credito no cancelados (pendiente, despachado y entregado) - sus pagos validos.
+ * Incluye los pedidos aun no entregados: RB-02 compara el limite contra toda la deuda comprometida.
+ */
 async function saldosCredito(clienteIds, conexion) {
   const mapa = new Map();
   if (!clienteIds || !clienteIds.length) return mapa;
   const marcas = clienteIds.map(() => '?').join(', ');
   const filas = await ejecutar(conexion,
-    `SELECT cliente_id, SUM(total) AS saldo FROM pedidos
-     WHERE cliente_id IN (${marcas}) AND tipo_pago = 'credito' AND estado IN ('pendiente','despachado','entregado')
-     GROUP BY cliente_id`, clienteIds);
+    `SELECT p.cliente_id, SUM(${SALDO_PEDIDO}) AS saldo
+     FROM pedidos p LEFT JOIN (${PAGADO_POR_PEDIDO}) pg ON pg.pedido_id = p.id
+     WHERE p.cliente_id IN (${marcas}) AND p.tipo_pago = 'credito' AND p.estado IN ('pendiente','despachado','entregado')
+     GROUP BY p.cliente_id`, clienteIds);
   for (const f of filas) mapa.set(f.cliente_id, Number(f.saldo));
   return mapa;
 }

@@ -1,6 +1,9 @@
 'use strict';
 // Servicio de pedidos (Modulo 4). No toca stock_actual ni crea movimientos (RF-13): el stock se descuenta al despachar (Modulo 5).
 // Orden de bloqueos: pedido (cambiarEstado) o productos en id ascendente -> cliente. El Modulo 5 sigue pedido -> productos -> cliente.
+// Modulo 6 (cobros): registrar o anular un pago bloquea pedido -> pago y NUNCA el cliente ni productos. crearPedido no
+// bloquea pedidos existentes ni pagos (el saldo se lee sin bloqueo, despues de bloquear al cliente), asi que entre
+// crearPedido y un abono no hay ninguna fila que uno tenga y el otro espere: no puede haber bloqueo cruzado.
 const { conTransaccion } = require('../config/db');
 const HttpError = require('../utils/HttpError');
 const { hoyNegocio } = require('../utils/fechas');
