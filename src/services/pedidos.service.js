@@ -53,6 +53,13 @@ async function obtenerDetalle(id, conexion) {
     tipo_pago: c.tipo_pago, estado: c.estado, total: c.total, observacion: c.observacion, fecha_pedido: c.fecha_pedido,
     cancelable: c.cancelable, creado_por: c.creado_por, creado_por_nombre: c.creado_por_nombre,
     creado_en: c.creado_en, actualizado_en: c.actualizado_en, lineas, historial,
+    despachable: c.estado === 'pendiente',
+    ruta_tienda: c.ruta_tienda_id === null ? null : { id: c.ruta_tienda_id, nombre: c.ruta_tienda_nombre },
+    despacho: c.asignacion_id === null ? null : {
+      asignacion_id: c.asignacion_id, ruta_id: c.asignacion_ruta_id, ruta_nombre: c.asignacion_ruta_nombre,
+      repartidor_id: c.repartidor_id, repartidor_nombre: c.repartidor_nombre, fecha_entrega: c.fecha_entrega,
+      despachado_en: c.despachado_en, entregado_en: c.entregado_en, nota_numero: Pedido.notaNumero(c.id),
+    },
   };
 }
 

@@ -23,5 +23,7 @@ router.use('/inventario', require('./inventario.routes'));
 router.use('/rutas', require('./rutas.routes'));
 router.use('/clientes', require('./clientes.routes'));
 router.use('/pedidos', require('./pedidos.routes'));
+router.use('/asignaciones', require('./asignaciones.routes'));
+router.use('/repartidor', require('./repartidor.routes'));
 
 module.exports = router;

@@ -4,7 +4,8 @@ const { patronLike } = require('../utils/sql');
 
 const SELECT_UNIDAD = `SELECT u.id, u.nombre, u.abreviatura, u.permite_decimales, u.estado,
   (SELECT COUNT(*) FROM productos p WHERE p.unidad_id = u.id) AS total_productos,
-  EXISTS(SELECT 1 FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.unidad_id = u.id) AS tiene_movimientos,
+  (EXISTS(SELECT 1 FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.unidad_id = u.id)
+    OR EXISTS(SELECT 1 FROM pedido_detalle pd JOIN productos p ON p.id = pd.producto_id WHERE p.unidad_id = u.id)) AS tiene_movimientos,
   u.creado_en, u.actualizado_en
   FROM unidades_medida u`;
 
@@ -34,6 +35,18 @@ async function listar({ estado, buscar } = {}, conexion) {
 async function buscarPorId(id, conexion) {
   const filas = await ejecutar(conexion, `${SELECT_UNIDAD} WHERE u.id = ? LIMIT 1`, [id]);
   return mapear(filas[0]);
+}
+
+/** Bloquea la fila (unidad) con FOR UPDATE dentro de una transaccion. Devuelve null si no existe. */
+async function bloquear(id, conexion) {
+  const filas = await ejecutar(conexion, 'SELECT id FROM unidades_medida WHERE id = ? FOR UPDATE', [id]);
+  return filas[0] ?? null;
+}
+
+/** Bloquea (FOR UPDATE, en orden de id ascendente) los productos de la unidad. Devuelve sus ids. */
+async function bloquearProductos(id, conexion) {
+  const filas = await ejecutar(conexion, 'SELECT id FROM productos WHERE unidad_id = ? ORDER BY id FOR UPDATE', [id]);
+  return filas.map((x) => x.id);
 }
 
 /** Unidad con nombre o abreviatura repetidos (excluyendo un id). */
@@ -70,4 +83,4 @@ async function contarProductosActivos(id, conexion) {
   return Number(f[0].total);
 }
 
-module.exports = { listar, buscarPorId, buscarDuplicado, crear, actualizar, cambiarEstado, contarProductosActivos };
+module.exports = { listar, buscarPorId, bloquear, bloquearProductos, buscarDuplicado, crear, actualizar, cambiarEstado, contarProductosActivos };

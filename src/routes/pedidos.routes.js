@@ -8,8 +8,10 @@ const router = Router();
 router.use(verificarToken, permitirRoles('administrador'));
 
 router.get('/', ctrl.listar);
+router.get('/:id/nota-entrega', ctrl.notaEntrega);
 router.get('/:id', ctrl.obtener);
 router.post('/', ctrl.crear);
 router.patch('/:id/cancelar', ctrl.cancelar);
+router.post('/:id/despachar', ctrl.despachar);
 
 module.exports = router;

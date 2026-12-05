@@ -36,6 +36,12 @@ function zonaHoraria(nombre, defecto) {
   return zona;
 }
 
+// Nombre del negocio (se imprime en documentos); vacio -> 'DistriGO'.
+function textoConDefecto(valor, defecto) {
+  const t = typeof valor === 'string' ? valor.trim() : '';
+  return t === '' ? defecto : t;
+}
+
 module.exports = Object.freeze({
   puerto: entero('PUERTO', 3000, { min: 0, max: 65535 }),
   host: process.env.HOST || '0.0.0.0',
@@ -59,6 +65,7 @@ module.exports = Object.freeze({
     ventanaMinutos: entero('LOGIN_VENTANA_MINUTOS', 15, { max: 1440 }),
   }),
   alertaCaducidadDias: entero('ALERTA_CADUCIDAD_DIAS', 15, { min: 1, max: 365 }),
+  negocioNombre: textoConDefecto(process.env.NEGOCIO_NOMBRE, 'DistriGO'),
   zonaHorariaNegocio: zonaHoraria('ZONA_HORARIA_NEGOCIO', 'America/Guayaquil'),
   corsOrigenes: (process.env.CORS_ORIGENES || 'http://localhost:5173')
     .split(',').map((o) => o.trim()).filter(Boolean),

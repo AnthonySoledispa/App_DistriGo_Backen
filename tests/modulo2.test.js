@@ -160,6 +160,9 @@ describe('Modulo 2: productos e inventario', () => {
     try {
       await bd.query(`DELETE m FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.nombre LIKE ?`, [`${MARCA}%`]);
       await bd.query(`DELETE l FROM lotes l JOIN productos p ON p.id = l.producto_id WHERE p.nombre LIKE ?`, [`${MARCA}%`]);
+      // Pedido y tienda minimos de P2-37 (referencia real de los movimientos), despues de borrar los movimientos.
+      await bd.query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [`${MARCA}%`]);
+      await bd.query('DELETE FROM clientes WHERE nombre LIKE ?', [`${MARCA}%`]);
       await bd.query('DELETE FROM productos WHERE nombre LIKE ?', [`${MARCA}%`]);
       await bd.query('DELETE FROM categorias WHERE nombre LIKE ?', [`${MARCA}%`]);
       await bd.query('DELETE FROM unidades_medida WHERE nombre LIKE ?', [`${MARCA}%`]);
@@ -630,7 +633,14 @@ describe('Modulo 2: productos e inventario', () => {
 
   // ---------- Servicio (salidas y stock vendible) ----------
   test('P2-37 registrarSalida: sin lotes, FEFO, insuficiente y lote vencido', async () => {
-    const ref = { tipo: 'pedido', id: 999 };
+    // Desde el Modulo 5 la referencia debe ser un pedido real (FK fk_mov_referencia_pedido): se crea uno minimo.
+    const [rc] = await bd.query(
+      "INSERT INTO clientes (nombre, contacto, telefono, direccion) VALUES (?, 'Contacto', '0990000000', 'Direccion')",
+      [`${MARCA} Tienda referencia`]);
+    const [rp] = await bd.query(
+      "INSERT INTO pedidos (cliente_id, tipo_pago, total, fecha_pedido, creado_por) VALUES (?, 'contado', 1, CURDATE(), ?)",
+      [rc.insertId, adminId]);
+    const ref = { tipo: 'pedido', id: rp.insertId };
     const salida = (productoId, cantidad) =>
       conTransaccion((c) => servicio.registrarSalida(c, { productoId, cantidad, usuarioId: adminId, referencia: ref }));
 
@@ -641,7 +651,7 @@ describe('Modulo 2: productos e inventario', () => {
     assert.equal(movs[0].cantidad, -4);
     assert.equal(movs[0].motivo, 'despacho');
     assert.equal(movs[0].tipo, 'salida');
-    assert.equal(movs[0].referencia_id, 999);
+    assert.equal(movs[0].referencia_id, ref.id);
     assert.equal(movs[0].stock_resultante, 6);
     assert.equal((await verProducto(sin.id)).stock_actual, 6);
 
@@ -655,7 +665,7 @@ describe('Modulo 2: productos e inventario', () => {
     assert.equal(fefo[0].cantidad, -3);
     assert.equal(fefo[1].codigo_lote, 'TARDE');
     assert.equal(fefo[1].cantidad, -2);
-    assert.ok(fefo.every((m) => m.referencia_tipo === 'pedido' && m.referencia_id === 999));
+    assert.ok(fefo.every((m) => m.referencia_tipo === 'pedido' && m.referencia_id === ref.id));
     const lotes = await verLotes(p.id);
     assert.deepEqual(lotes.map((l) => [l.codigo_lote, l.cantidad_disponible]), [['PRONTO', 0], ['TARDE', 2]]);
     assert.equal((await verProducto(p.id)).stock_actual, 2);

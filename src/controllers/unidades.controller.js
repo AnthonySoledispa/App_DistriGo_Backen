@@ -3,6 +3,7 @@ const HttpError = require('../utils/HttpError');
 const { cuerpoObjeto, idDeRuta, esDuplicado } = require('../utils/peticion');
 const V = require('../utils/validacionesInventario');
 const Unidad = require('../models/unidad.model');
+const { conTransaccion } = require('../config/db');
 
 const duplicada = () => new HttpError(409, 'UNIDAD_DUPLICADA', 'Ya existe una unidad con ese nombre o abreviatura.');
 
@@ -41,6 +42,10 @@ async function crear(req, res) {
   res.status(201).json({ ok: true, data: await Unidad.buscarPorId(id) });
 }
 
+// Orden de bloqueos (sin ciclos): unidad -> sus productos (id asc).
+// Crear pedido, despachar y registrar entradas bloquean solo productos y nunca la unidad;
+// crear un producto solo toma el bloqueo compartido de la FK sobre la unidad y no bloquea productos.
+// Asi, tras bloquear los productos, ningun pedido/entrada en curso puede aparecer entre la comprobacion y el UPDATE.
 async function actualizar(req, res) {
   const id = idDeRuta(req);
   const { datos, errores } = V.validarCamposUnidad(cuerpoObjeto(req), { parcial: true });
@@ -50,13 +55,22 @@ async function actualizar(req, res) {
   if (datos.nombre !== undefined || datos.abreviatura !== undefined) {
     if (await Unidad.buscarDuplicado(datos, id)) throw duplicada();
   }
-  if (datos.permite_decimales !== undefined && datos.permite_decimales !== actual.permite_decimales
-    && actual.tiene_movimientos) {
-    throw new HttpError(409, 'CAMBIO_NO_PERMITIDO',
-      'No se puede cambiar si la unidad admite decimales: hay productos con movimientos de inventario.');
-  }
+  const cambiaDecimales = datos.permite_decimales !== undefined && datos.permite_decimales !== actual.permite_decimales;
   try {
-    await Unidad.actualizar(id, datos);
+    if (!cambiaDecimales) {
+      await Unidad.actualizar(id, datos);
+    } else {
+      await conTransaccion(async (cx) => {
+        if (!(await Unidad.bloquear(id, cx))) throw new HttpError(404, 'UNIDAD_NO_ENCONTRADA', 'Unidad de medida no encontrada.');
+        await Unidad.bloquearProductos(id, cx);
+        const vigente = await Unidad.buscarPorId(id, cx);
+        if (datos.permite_decimales !== vigente.permite_decimales && vigente.tiene_movimientos) {
+          throw new HttpError(409, 'CAMBIO_NO_PERMITIDO',
+            'No se puede cambiar si la unidad admite decimales: hay productos con movimientos de inventario o pedidos.');
+        }
+        await Unidad.actualizar(id, datos, cx);
+      });
+    }
   } catch (err) {
     if (esDuplicado(err)) throw duplicada();
     throw err;
