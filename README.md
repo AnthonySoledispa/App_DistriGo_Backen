@@ -140,6 +140,13 @@ pedido E2E, `pedido_estados`, `pedido_detalle` y `pedidos` (los de una tienda `E
 cuyo producto, categoria o unidad tenga un nombre que empiece por `E2E `. Limitacion: los movimientos de un pedido E2E sobre un producto
 NO E2E (tienda E2E con producto real) tambien se borran, pero el stock de ese producto real NO se restaura; la limpieza esta pensada
 para datos E2E. Un pedido real con un producto E2E tambien se borra.
-No toca `usuarios`. Imprime solo los conteos borrados por tabla y sale con codigo 0 si todo va bien o 1 si falla
-(la transaccion se revierte). Usa la conexion de `.env`. Pensado para el `globalTeardown` de Playwright del panel;
-tambien puede importarse: `require('./scripts/limpiar-datos-e2e').limpiar()`.
+`limpiar()` no toca `usuarios`. Despues, en otra transaccion, `limpiarUsuarios()` borra los usuarios de las pruebas del panel
+(correo `e2e.%@prueba.local`) que **no tengan historial** en ninguna tabla que apunte a `usuarios`: las columnas se leen de
+`information_schema`, y cuentan tanto las FK RESTRICT (pedidos, pagos, movimientos, historial de estados) como las `SET NULL`
+(quien creo una tienda, quien entrego un pedido...: la base dejaria borrar y vaciaria ese dato). Las sesiones (CASCADE) se
+borran solas. Nunca borra `TEST_ADMIN_CORREO` ni `TEST_REPARTIDOR_CORREO`. Los que tienen historial se saltan y se cuentan en
+`usuarios_con_historial`. **`--simular`** (`npm run limpiar:e2e -- --simular`) hace todo y al final revierte: muestra los conteos
+sin cambiar nada. Imprime solo los conteos por tabla y sale con codigo 0 si todo va bien o 1 si falla (la transaccion se revierte).
+Usa la conexion de `.env`. Pensado para el `globalTeardown` de Playwright del panel; tambien puede importarse:
+`require('./scripts/limpiar-datos-e2e').limpiar()` y `.limpiarUsuarios()`. Prueba: `tests/limpieza.usuarios.test.js` (acotada a sus
+propios usuarios con el parametro `patron`).

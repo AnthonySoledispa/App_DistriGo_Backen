@@ -9,17 +9,57 @@
 // movimientos se borran pero el stock de ese producto real NO se restaura: la limpieza esta pensada para datos E2E.
 // Una asignacion de ruta E2E con pedidos REALES (cliente que no empieza por 'E2E ') ABORTA la limpieza: se lanza un error
 // claro, se revierte toda la transaccion (no se borra nada) y el script sale con codigo 1. Hay que resolver esos pedidos a mano.
-// NO toca la tabla usuarios. Imprime solo los conteos borrados por tabla.
+// limpiar() NO toca la tabla usuarios. Los usuarios los borra limpiarUsuarios(), en otra transaccion y despues:
+// solo correos 'e2e.%@prueba.local' (los que crean las pruebas del panel), nunca TEST_ADMIN_CORREO ni
+// TEST_REPARTIDOR_CORREO, y solo si no tienen historial: ninguna fila en NINGUNA tabla que apunte a usuarios, sea la FK
+// RESTRICT (pedidos, pagos, movimientos...) o SET NULL (quien creo una tienda, quien entrego un pedido...: borrar al
+// usuario vaciaria ese dato). Las columnas se leen de information_schema, asi cubre FK futuras. Las sesiones (CASCADE)
+// no cuentan. Un usuario con historial se salta y se cuenta en usuarios_con_historial.
+// Uso: node scripts/limpiar-datos-e2e.js [--simular]. Con --simular hace todo y al final REVIERTE (no cambia nada):
+// sirve para ver los conteos antes de borrar. Imprime solo los conteos por tabla.
 // Codigo de salida: 0 si todo va bien, 1 si falla (la transaccion se revierte).
 const { pool, conTransaccion } = require('../src/config/db');
 
 const PATRON = 'E2E %';
+const PATRON_CORREO = 'e2e.%@prueba.local';
+const FK_REFERENCIADA = 1451; // ER_ROW_IS_REFERENCED_2: el usuario tiene historial (red de seguridad)
+
+/** Columnas que apuntan a usuarios.id salvo las ON DELETE CASCADE (sesiones): [{ t, c }]. */
+async function referenciasAUsuarios(c) {
+  const [filas] = await c.query(
+    `SELECT k.TABLE_NAME AS t, k.COLUMN_NAME AS c
+       FROM information_schema.KEY_COLUMN_USAGE k
+       JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+         ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+      WHERE k.REFERENCED_TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = 'usuarios'
+        AND k.REFERENCED_COLUMN_NAME = 'id' AND r.DELETE_RULE <> 'CASCADE'`);
+  return filas;
+}
+
+/** Error interno para revertir la transaccion en modo simulacion devolviendo los conteos. */
+class Simulacion extends Error {
+  constructor(conteos) { super('simulacion'); this.conteos = conteos; }
+}
+
+/** Ejecuta fn en una transaccion; con simular, la revierte al final y devuelve igual los conteos. */
+async function enTransaccion(fn, simular) {
+  try {
+    return await conTransaccion(async (c) => {
+      const conteos = await fn(c);
+      if (simular) throw new Simulacion(conteos);
+      return conteos;
+    });
+  } catch (e) {
+    if (e instanceof Simulacion) return e.conteos;
+    throw e;
+  }
+}
 const UNIONES = `JOIN categorias c ON c.id = p.categoria_id JOIN unidades_medida u ON u.id = p.unidad_id`;
 const CONDICION = 'WHERE p.nombre LIKE ? OR c.nombre LIKE ? OR u.nombre LIKE ?';
 const PARAMS_PRODUCTO = [PATRON, PATRON, PATRON];
 
-async function limpiar() {
-  return conTransaccion(async (c) => {
+async function limpiar({ simular = false } = {}) {
+  return enTransaccion(async (c) => {
     const ejecutar = async (sql, params) => (await c.execute(sql, params))[0].affectedRows;
     const conteos = { pagos: 0, movimientos_de_pedidos: 0, pedido_estados: 0, pedido_detalle: 0, pedidos: 0 };
     // Pedidos E2E: de una tienda E2E o con alguna linea de un producto E2E. Se leen primero los ids para no
@@ -63,13 +103,51 @@ async function limpiar() {
     conteos.categorias = await ejecutar('DELETE FROM categorias WHERE nombre LIKE ?', [PATRON]);
     conteos.unidades_medida = await ejecutar('DELETE FROM unidades_medida WHERE nombre LIKE ?', [PATRON]);
     return conteos;
-  });
+  }, simular);
+}
+
+/**
+ * Borra los usuarios creados por las pruebas E2E del panel (correo 'e2e.%@prueba.local') que no tengan historial.
+ * Nunca borra las cuentas TEST_ADMIN_CORREO / TEST_REPARTIDOR_CORREO del .env. Va despues de limpiar(): los datos
+ * E2E que apuntaban a esos usuarios ya no existen. patron: solo para las pruebas (acotar a sus propios usuarios).
+ * Devuelve { usuarios, usuarios_con_historial }.
+ */
+async function limpiarUsuarios({ simular = false, patron = PATRON_CORREO } = {}) {
+  const protegidos = [process.env.TEST_ADMIN_CORREO, process.env.TEST_REPARTIDOR_CORREO]
+    .filter(Boolean).map((x) => x.trim().toLowerCase());
+  return enTransaccion(async (c) => {
+    const conteos = { usuarios: 0, usuarios_con_historial: 0 };
+    // Nombres de tabla y columna salen de information_schema (no del usuario); igual se escapan con backticks.
+    const historial = (await referenciasAUsuarios(c))
+      .map(({ t, c: col }) => `EXISTS (SELECT 1 FROM \`${t}\` x WHERE x.\`${col}\` = u.id)`)
+      .join(' OR ') || 'FALSE';
+    const [filas] = await c.execute(
+      `SELECT u.id, u.correo, (${historial}) AS con_historial FROM usuarios u WHERE u.correo LIKE ? ORDER BY u.id`, [patron]);
+    for (const f of filas) {
+      if (protegidos.includes(String(f.correo).toLowerCase())) continue;
+      if (Number(f.con_historial)) {
+        conteos.usuarios_con_historial += 1;
+        continue;
+      }
+      try {
+        // Un error de FK solo revierte esta sentencia; la transaccion sigue con los demas.
+        conteos.usuarios += (await c.execute('DELETE FROM usuarios WHERE id = ?', [f.id]))[0].affectedRows;
+      } catch (e) {
+        if (e.errno !== FK_REFERENCIADA) throw e;
+        conteos.usuarios_con_historial += 1;
+      }
+    }
+    return conteos;
+  }, simular);
 }
 
 if (require.main === module) {
-  limpiar()
+  const simular = process.argv.includes('--simular');
+  limpiar({ simular })
+    .then(async (conteos) => ({ ...conteos, ...(await limpiarUsuarios({ simular })) }))
     .then((conteos) => {
       for (const [tabla, n] of Object.entries(conteos)) console.log(`${tabla}: ${n}`);
+      if (simular) console.log('(simulacion: se revirtio todo, no se cambio nada)');
     })
     .then(() => pool.end())
     .then(() => process.exit(0))
@@ -80,4 +158,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { limpiar };
+module.exports = { limpiar, limpiarUsuarios };
