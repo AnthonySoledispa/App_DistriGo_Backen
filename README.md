@@ -130,6 +130,22 @@ Requieren BD con los scripts 00 a 06b y `TEST_ADMIN_*` en `.env` (los repartidor
 
 P6-34 (regresion de los modulos 1 a 5) es `npm test` completo.
 
+## Archivo del comprobante en Cloudflare R2 (en construccion)
+
+Plan en `Planes/r2-comprobantes.md`. Fase R2-1 lista: configuracion, validaciones y servicio de almacenamiento (todavia sin
+endpoints ni tabla). Dependencias: `@aws-sdk/client-s3` y `@aws-sdk/s3-request-presigner` (R2 habla el protocolo S3).
+
+Variables de `.env` (ver `.env.example`): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (las 4 juntas
+o ninguna), `R2_COMPROBANTE_MAX_MB` (5 por defecto, 1 a 10) y `R2_ENDPOINT` (opcional; por defecto el de la cuenta).
+- Sin ninguna, la funcion queda apagada: lo de archivo responde 503 `ALMACENAMIENTO_NO_CONFIGURADO` y lo demas sigue igual.
+- A medias o con un valor invalido, el servidor no arranca y dice que variable falta (nunca imprime los valores).
+- Bucket privado. El backend firma URL de 5 minutos: de subida (PUT, con `Content-Type` y `Content-Length` firmados, JPG/PNG/PDF)
+  y de lectura. Los bytes no pasan por el backend. Las URL firmadas no se escriben en los logs.
+
+| Archivo | Que prueba | Puerto |
+|---|---|---|
+| `tests/r2.unit.test.js` | Tipo, tamano y llave del archivo; variables `R2_*`; URL firmadas; HEAD/DELETE contra un R2 simulado | sin servidor ni BD |
+
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
 
 Script `scripts/limpiar-datos-e2e.js`. En una sola transaccion borra, en este orden: `pagos` de los pedidos E2E, `movimientos_inventario` cuyo `referencia_id` sea un
