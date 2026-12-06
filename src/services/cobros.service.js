@@ -14,7 +14,6 @@
 // Las validaciones de forma (monto, fecha, metodo, comprobante, motivo) se repiten aqui aunque el controlador ya las haga:
 // el servicio nunca confia en datos sin validar.
 const { conTransaccion } = require('../config/db');
-const env = require('../config/env');
 const HttpError = require('../utils/HttpError');
 const { aCentavos, calcularCredito } = require('../utils/credito');
 const { fechaNegocio, hoyNegocio, diasEntre } = require('../utils/fechas');
@@ -162,10 +161,10 @@ async function anularPago(usuarioId, pagoId, cuerpo) {
  * RF-44, D2, D4: cobro al confirmar una entrega. Se llama DENTRO de la transaccion de confirmarEntrega, con el pedido
  * ya bloqueado y despues de pasarlo a 'entregado'. Si falla, el llamador revierte todo (el pedido sigue despachado).
  * pedido: { id, tipo_pago, total }; cobro: { monto, metodo, comprobante } validado o undefined.
- * obligatorio: por defecto COBRO_CONTADO_OBLIGATORIO (true); solo las pruebas lo pasan para probar los dos modos.
+ * Un pedido al contado sin cobro siempre da 400 en `cobro` (D2).
  * Devuelve el id del pago creado o null (credito sin abono).
  */
-async function registrarCobroEntrega(cx, { pedido, repartidorId, cobro, obligatorio = env.cobroContadoObligatorio }) {
+async function registrarCobroEntrega(cx, { pedido, repartidorId, cobro }) {
   let datos;
   if (cobro !== undefined && cobro !== null) {
     const c = V.validarCobroEntrega(cobro);
@@ -175,7 +174,7 @@ async function registrarCobroEntrega(cx, { pedido, repartidorId, cobro, obligato
     cobro = undefined;
   }
   if (pedido.tipo_pago === 'contado') {
-    const r = V.resolverCobroContado(pedido.total, cobro, { obligatorio });
+    const r = V.resolverCobroContado(pedido.total, cobro);
     if (r.error) throw errorValidacion('Datos de cobro invalidos.', [r.error]);
     datos = { tipo: 'contado', ...r.valor };
   } else {

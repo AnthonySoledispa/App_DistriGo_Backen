@@ -160,7 +160,7 @@ describe('Modulo 5 B8: nota de entrega en PDF', () => {
 
   test('P5-29 entregado: 200 y el servicio refleja la hora de entrega', async () => {
     const id = await despachado('contado');
-    // M6: al contado se confirma con su cobro por el total (COBRO_CONTADO_OBLIGATORIO=true por defecto).
+    // M6: al contado se confirma con su cobro por el total (D2).
     const { total } = (await query('SELECT total FROM pedidos WHERE id = ?', [id]))[0];
     await confirmarEntrega(repartidorId, id, null, { monto: Number(total) });
     const r = await nota(id);

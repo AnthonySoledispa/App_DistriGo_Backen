@@ -78,9 +78,8 @@ P5-30 (FK y CHECK de movimientos) esta en `tests/modulo5.catalogo.test.js` (tran
 
 Requiere ejecutar `database/06_schema_modulo6.sql` (tabla `pagos` y relleno del pago de contado de los pedidos al contado ya
 entregados) y despues `database/06b_ajustes_modulo6.sql` (columna `comprobante` y un solo pago de contado valido por pedido).
-Variable de `.env` (ver `.env.example`): `COBRO_CONTADO_OBLIGATORIO` (`true` por defecto). Con `true`, confirmar una entrega al
-contado exige el `cobro` por el total; `false` es solo una transicion mientras la app movil no envie el cobro (se registra el total
-en efectivo con la observacion "Cobro registrado sin datos de la app (transición M6)"). Cualquier otro valor impide arrancar.
+Confirmar una entrega al contado exige siempre el `cobro` por el total (sin el, 400 en `cobro`). La variable de transicion
+`COBRO_CONTADO_OBLIGATORIO` se retiro en F8: si aun esta en su `.env`, borrela (el servidor la ignora).
 
 Reglas:
 - Un pago pertenece siempre a un pedido. Nunca se borra: el administrador lo anula con motivo (quien, cuando y motivo quedan guardados).
@@ -119,7 +118,7 @@ Requieren BD con los scripts 00 a 06b y `TEST_ADMIN_*` en `.env` (los repartidor
 
 | Archivo | Que prueba | Puerto |
 |---|---|---|
-| `tests/modulo6.unit.test.js` | Validadores de cobros, regla de cobro de contado y `COBRO_CONTADO_OBLIGATORIO` | sin servidor |
+| `tests/modulo6.unit.test.js` | Validadores de cobros, regla de cobro de contado | sin servidor |
 | `tests/modulo6.modelos.test.js` | Modelo `pago` (transaccion con ROLLBACK) | sin servidor |
 | `tests/modulo6.saldo.test.js` | Saldo real, RB-02 y bloqueos pedido/abono | sin servidor |
 | `tests/modulo6.servicio.test.js` | Servicio de cobros y concurrencia (P6-03 a P6-12, P6-20 a P6-22, P6-26, P6-27) | sin servidor |
@@ -127,7 +126,7 @@ Requieren BD con los scripts 00 a 06b y `TEST_ADMIN_*` en `.env` (los repartidor
 | `tests/modulo6.limpieza.test.js` | Limpieza E2E con pagos (P6-32) | sin servidor |
 | `tests/modulo6.pagos.test.js` | `/pagos` y `/cuentas-por-cobrar`, permisos y reglas por endpoint (P6-01 a P6-12, P6-16 a P6-18) | 3117 |
 | `tests/modulo6.cuentas.test.js` | Saldo real en tiendas y compras (P6-13 a P6-15), concurrencia con pedidos y despachos (P6-29), rendimiento < 3 s (P6-33) | 3118 |
-| `tests/modulo6.repartidor.test.js` | Cobro al confirmar, `cobro` en entregas y pedidos, `cobrado_hoy` (P6-19 a P6-25, P6-28); 3120 arranca con `COBRO_CONTADO_OBLIGATORIO=false` | 3119, 3120 |
+| `tests/modulo6.repartidor.test.js` | Cobro al confirmar, `cobro` en entregas y pedidos, `cobrado_hoy` (P6-19 a P6-25, P6-28) | 3119 |
 
 P6-34 (regresion de los modulos 1 a 5) es `npm test` completo.
 

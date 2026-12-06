@@ -103,7 +103,7 @@ async function despachado({ rep = repartidorId, fecha = hoy(), rutaNombre, clien
 }
 const pedidoBD = async (id) => (await query('SELECT estado, entregado_en, asignacion_id FROM pedidos WHERE id = ?', [id]))[0];
 const historial = (id) => query('SELECT * FROM pedido_estados WHERE pedido_id = ? ORDER BY id', [id]);
-// M6 (D2, COBRO_CONTADO_OBLIGATORIO=true por defecto): un pedido al contado se confirma enviando su cobro por el total.
+// M6 (D2): un pedido al contado se confirma enviando su cobro por el total.
 // El ayudante lo agrega si la prueba no manda uno; con sinCobro: true se prueba la confirmacion SIN cobro.
 async function confirmar(id, { token = tokenRepartidor, cuerpo, sinCobro = false } = {}) {
   let c = cuerpo;

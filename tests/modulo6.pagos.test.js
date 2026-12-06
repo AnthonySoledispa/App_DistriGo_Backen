@@ -43,7 +43,7 @@ async function api(metodo, ruta, { token = tokenAdmin, cuerpo, crudo } = {}) {
 async function iniciarServidor() {
   servidor = spawn(process.execPath, ['src/server.js'], {
     cwd: RAIZ,
-    env: { ...process.env, PUERTO: String(PUERTO), HOST: '127.0.0.1', LOGIN_MAX_INTENTOS: '1000', COBRO_CONTADO_OBLIGATORIO: 'true' },
+    env: { ...process.env, PUERTO: String(PUERTO), HOST: '127.0.0.1', LOGIN_MAX_INTENTOS: '1000' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 60; i++) {

@@ -19,7 +19,6 @@ const COMPROBANTE_MIN = 3;
 const COMPROBANTE_MAX = 60;
 const REGEX_COMPROBANTE = /^[A-Za-z0-9 _.\/#-]+$/;
 const MSJ_COMPROBANTE_FALTA = 'Indique el número de comprobante de la transferencia.';
-const OBS_TRANSICION = 'Cobro registrado sin datos de la app (transición M6)';
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const errorCuerpo = () => ({ datos: {}, errores: [{ campo: 'cuerpo', mensaje: 'El cuerpo debe ser un objeto JSON.' }] });
@@ -128,24 +127,19 @@ function validarCobroEntrega(cobro) {
 const dinero = (n) => `$${(aCentavos(n) / 100).toFixed(2)}`;
 
 /**
- * Regla del cobro de un pedido AL CONTADO al confirmar la entrega (D2). Pura: el servicio pasa
- * `obligatorio` = config.cobroContadoObligatorio.
+ * Regla del cobro de un pedido AL CONTADO al confirmar la entrega (D2). Pura.
  * - Con cobro: el monto debe ser exactamente el total (en centavos) -> error en cobro.monto.
- * - Sin cobro y obligatorio (por defecto): error en cobro.
- * - Sin cobro y obligatorio = false (SOLO transicion): se cobra el total en efectivo con una observacion que lo marca.
+ * - Sin cobro: error en cobro (siempre; la transicion COBRO_CONTADO_OBLIGATORIO se retiro en F8).
  * Devuelve { valor: { monto, metodo, comprobante, observacion } } o { error: { campo, mensaje } }.
  */
-function resolverCobroContado(total, cobro, { obligatorio }) {
+function resolverCobroContado(total, cobro) {
   if (cobro) {
     if (aCentavos(cobro.monto) !== aCentavos(total)) {
       return { error: { campo: 'cobro.monto', mensaje: `En un pedido al contado se cobra el total: ${dinero(total)}.` } };
     }
     return { valor: { monto: aCentavos(total) / 100, metodo: cobro.metodo, comprobante: cobro.comprobante ?? null, observacion: null } };
   }
-  if (obligatorio) {
-    return { error: { campo: 'cobro', mensaje: `Indique el cobro de este pedido al contado: ${dinero(total)}.` } };
-  }
-  return { valor: { monto: aCentavos(total) / 100, metodo: 'efectivo', comprobante: null, observacion: OBS_TRANSICION } };
+  return { error: { campo: 'cobro', mensaje: `Indique el cobro de este pedido al contado: ${dinero(total)}.` } };
 }
 
 function filtroEnum(valor, campo, lista, errores, destino) {
@@ -193,7 +187,6 @@ function filtrosCuentas(q) {
 
 module.exports = {
   METODOS, TIPOS, ESTADOS_PAGO, ORDENES_CUENTAS,
-  OBS_TRANSICION,
   validarMonto, validarFechaPago, validarComprobante, validarRegistroPago, validarAnulacion, validarCobroEntrega,
   resolverCobroContado,
   filtrosPagos, filtrosCuentas,

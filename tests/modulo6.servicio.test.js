@@ -1,6 +1,6 @@
 'use strict';
 // Pruebas del servicio de cobros del Modulo 6 (B5) contra la BD, sin servidor HTTP: reglas de abonos y anulaciones,
-// cobro al confirmar la entrega (los dos modos de COBRO_CONTADO_OBLIGATORIO), cuentas por cobrar y concurrencia.
+// cobro al confirmar la entrega (contado siempre con su cobro), cuentas por cobrar y concurrencia.
 // Las pruebas de concurrencia usan varias conexiones, asi que los datos se confirman: llevan la marca T<EJECUCION> y se
 // borran al final (pagos primero), como en las demas suites.
 const { describe, test, before, after } = require('node:test');
@@ -235,16 +235,6 @@ describe('Modulo 6 (B5): servicio de cobros', () => {
     assert.deepEqual([pg.tipo, pg.monto, pg.metodo, pg.comprobante, pg.cobrado_por, pg.fecha_pago, pg.observacion],
       ['contado', 25.5, 'transferencia', 'TRX-55', repId, hoy, null]);
     assert.equal(await estadoDe(p), 'entregado');
-  });
-
-  test('contado al confirmar, modo transicion (COBRO_CONTADO_OBLIGATORIO=false): sin cobro se registra el total marcado', async () => {
-    const p = await pedido(await tienda(), { tipo: 'contado', total: 18, estado: 'despachado' });
-    const id = await confirmarConCobro(p, undefined, { obligatorio: false });
-    const pg = await Pago.buscarPorId(id);
-    assert.deepEqual([pg.tipo, pg.monto, pg.metodo, pg.observacion], ['contado', 18, 'efectivo', 'Cobro registrado sin datos de la app (transición M6)']);
-    // Aun en transicion, un monto distinto del total se rechaza.
-    const p2 = await pedido(await tienda(), { tipo: 'contado', total: 18, estado: 'despachado' });
-    await falla(confirmarConCobro(p2, { monto: 17 }, { obligatorio: false }), 400, 'VALIDACION');
   });
 
   test('P6-22 credito al confirmar: abono opcional de 30 / sin cobro / 100,01 -> 409 y rollback (RF-44, RF-42)', async () => {

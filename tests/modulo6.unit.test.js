@@ -2,8 +2,6 @@
 // Pruebas unitarias puras del Modulo 6 (validaciones de cobros). Sin servidor ni BD.
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
-const path = require('node:path');
 const { hoyNegocio, sumarDias } = require('../src/utils/fechas');
 const C = require('../src/utils/validacionesCobros');
 const { validarConfirmacion } = require('../src/utils/validacionesDespachos');
@@ -162,57 +160,22 @@ describe('filtrosCuentas', () => {
   });
 });
 
-describe('resolverCobroContado (D2): los dos modos de COBRO_CONTADO_OBLIGATORIO', () => {
-  const estricto = { obligatorio: true };
-  const transicion = { obligatorio: false };
-  test('con cobro por el total exacto: se acepta en los dos modos', () => {
-    for (const modo of [estricto, transicion]) {
-      assert.deepEqual(C.resolverCobroContado(25.5, { monto: 25.5, metodo: 'efectivo', comprobante: null }, modo),
-        { valor: { monto: 25.5, metodo: 'efectivo', comprobante: null, observacion: null } });
-      assert.deepEqual(C.resolverCobroContado(0.3, { monto: 0.1 + 0.2, metodo: 'transferencia', comprobante: 'TRX-1' }, modo).valor,
-        { monto: 0.3, metodo: 'transferencia', comprobante: 'TRX-1', observacion: null });
+describe('resolverCobroContado (D2): contado siempre con su cobro por el total', () => {
+  test('con cobro por el total exacto: se acepta', () => {
+    assert.deepEqual(C.resolverCobroContado(25.5, { monto: 25.5, metodo: 'efectivo', comprobante: null }),
+      { valor: { monto: 25.5, metodo: 'efectivo', comprobante: null, observacion: null } });
+    assert.deepEqual(C.resolverCobroContado(0.3, { monto: 0.1 + 0.2, metodo: 'transferencia', comprobante: 'TRX-1' }).valor,
+      { monto: 0.3, metodo: 'transferencia', comprobante: 'TRX-1', observacion: null });
+  });
+  test('con cobro distinto del total: error en cobro.monto', () => {
+    for (const monto of [25.49, 25.51, 10]) {
+      assert.deepEqual(C.resolverCobroContado(25.5, { monto, metodo: 'efectivo', comprobante: null }),
+        { error: { campo: 'cobro.monto', mensaje: 'En un pedido al contado se cobra el total: $25.50.' } });
     }
   });
-  test('con cobro distinto del total: error en cobro.monto en los dos modos', () => {
-    for (const modo of [estricto, transicion]) {
-      for (const monto of [25.49, 25.51, 10]) {
-        assert.deepEqual(C.resolverCobroContado(25.5, { monto, metodo: 'efectivo', comprobante: null }, modo),
-          { error: { campo: 'cobro.monto', mensaje: 'En un pedido al contado se cobra el total: $25.50.' } });
-      }
-    }
-  });
-  test('sin cobro, modo estricto (por defecto): error en cobro', () => {
-    assert.deepEqual(C.resolverCobroContado(25.5, undefined, estricto),
+  test('sin cobro: error en cobro (F8: ya no hay modo transicion)', () => {
+    assert.deepEqual(C.resolverCobroContado(25.5, undefined),
       { error: { campo: 'cobro', mensaje: 'Indique el cobro de este pedido al contado: $25.50.' } });
-  });
-  test('sin cobro, modo transicion: se cobra el total en efectivo y queda marcado', () => {
-    assert.deepEqual(C.resolverCobroContado(25.5, undefined, transicion),
-      { valor: { monto: 25.5, metodo: 'efectivo', comprobante: null, observacion: C.OBS_TRANSICION } });
-    assert.equal(C.OBS_TRANSICION, 'Cobro registrado sin datos de la app (transición M6)');
-  });
-});
-
-describe('config COBRO_CONTADO_OBLIGATORIO', () => {
-  // Proceso aparte con la variable fijada explicitamente (dotenv no pisa variables que ya existen).
-  // Se imprime como texto (String) para que console.log no lo coloree cuando la terminal fuerza colores (FORCE_COLOR).
-  const leer = (valor) => execFileSync(process.execPath, ['-e', 'process.stdout.write(String(require("./src/config/env").cobroContadoObligatorio))'], {
-    cwd: path.join(__dirname, '..'),
-    env: { ...process.env, JWT_SECRET: 'x'.repeat(40), COBRO_CONTADO_OBLIGATORIO: valor },
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
-  test('vacio o espacios -> true (estricto por defecto)', () => {
-    assert.equal(leer(''), 'true');
-    assert.equal(leer('   '), 'true');
-  });
-  test('true / false sin importar mayusculas', () => {
-    assert.equal(leer('true'), 'true');
-    assert.equal(leer('TRUE'), 'true');
-    assert.equal(leer('false'), 'false');
-    assert.equal(leer(' False '), 'false');
-  });
-  test('otro valor -> el servidor no arranca', () => {
-    assert.throws(() => leer('si'), /COBRO_CONTADO_OBLIGATORIO invalida/);
-    assert.throws(() => leer('0'), /COBRO_CONTADO_OBLIGATORIO invalida/);
+    assert.equal(C.OBS_TRANSICION, undefined);
   });
 });

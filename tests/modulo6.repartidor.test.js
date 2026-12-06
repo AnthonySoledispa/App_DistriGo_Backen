@@ -1,7 +1,7 @@
 'use strict';
 // Pruebas del Modulo 6 (B6) por HTTP: cobro al confirmar la entrega (RF-44), cobro visible al repartidor sin datos de
 // credito de la tienda (D4), "cobrado hoy" (D14) y la seccion cobro del detalle de pedido del administrador (RF-40).
-// Dos servidores propios: 3119 con COBRO_CONTADO_OBLIGATORIO=true (estricto) y 3120 con false (transicion temporal).
+// Servidor propio en 3119 (la transicion COBRO_CONTADO_OBLIGATORIO se retiro en F8).
 // Requiere BD con scripts 00 a 06b y TEST_ADMIN_* en .env. Repartidores temporales; datos con marca T<EJECUCION>,
 // borrados al final (pagos primero).
 const { describe, test, before, after } = require('node:test');
@@ -21,7 +21,6 @@ const PedidoEstado = require('../src/models/pedidoEstado.model');
 const { despacharPedido } = require('../src/services/despachos.service');
 
 const ESTRICTO = 3119;
-const TRANSICION = 3120;
 const MARCA = `T${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
 const CLAVE_TEMP = `Tmp${crypto.randomBytes(6).toString('hex')}!9`;
 const procesos = [];
@@ -43,10 +42,10 @@ async function api(metodo, ruta, { token = tokenAdmin, cuerpo, puerto = ESTRICTO
   return { estado: r.status, json, texto };
 }
 
-async function iniciarServidor(puerto, obligatorio) {
+async function iniciarServidor(puerto) {
   const hijo = spawn(process.execPath, ['src/server.js'], {
     cwd: RAIZ,
-    env: { ...process.env, PUERTO: String(puerto), HOST: '127.0.0.1', LOGIN_MAX_INTENTOS: '1000', COBRO_CONTADO_OBLIGATORIO: obligatorio },
+    env: { ...process.env, PUERTO: String(puerto), HOST: '127.0.0.1', LOGIN_MAX_INTENTOS: '1000' },
     stdio: 'ignore',
   });
   procesos.push(hijo);
@@ -106,8 +105,7 @@ describe('Modulo 6 (B6): cobro en entregas y pedidos', () => {
     catId = (await query('INSERT INTO categorias (nombre) VALUES (?)', [unico('Cat')])).insertId;
     productoId = (await query('INSERT INTO productos (nombre, categoria_id, unidad_id, precio_venta, stock_actual, estado) VALUES (?, ?, ?, 5, 100000, ?)',
       [unico('Producto'), catId, unidadId, 'activo'])).insertId;
-    await iniciarServidor(ESTRICTO, 'true');
-    await iniciarServidor(TRANSICION, 'false');
+    await iniciarServidor(ESTRICTO);
     tokenAdmin = (await login(process.env.TEST_ADMIN_CORREO, process.env.TEST_ADMIN_CONTRASENA, 'web')).token;
     rep = await nuevoRepartidor();
     rep2 = await nuevoRepartidor();
@@ -178,17 +176,6 @@ describe('Modulo 6 (B6): cobro en entregas y pedidos', () => {
     const ok = await confirmar(id, rep, { cobro: { monto: 10, metodo: 'transferencia', comprobante: ' TRX 123 ' } });
     assert.equal(ok.estado, 200, ok.texto);
     assert.deepEqual([(await pagosDe(id))[0].metodo, (await pagosDe(id))[0].comprobante], ['transferencia', 'TRX 123']);
-  });
-
-  test('transicion (COBRO_CONTADO_OBLIGATORIO=false): contado sin cobro se registra por el total, marcado', async () => {
-    const id = await despachado(rep);
-    const r = await confirmar(id, rep, {}, TRANSICION);
-    assert.equal(r.estado, 200, r.texto);
-    const pg = await pagosDe(id);
-    assert.deepEqual([pg.length, pg[0].tipo, pg[0].monto, pg[0].metodo, pg[0].observacion],
-      [1, 'contado', 10, 'efectivo', 'Cobro registrado sin datos de la app (transición M6)']);
-    const id2 = await despachado(rep);
-    assert.equal((await confirmar(id2, rep, { cobro: { monto: 1 } }, TRANSICION)).estado, 400); // aun asi, total exacto
   });
 
   test('P6-22 credito: abono de 3 sobre 10 / sin cobro / 10,01 -> 409 y rollback (RF-44, RF-42)', async () => {
