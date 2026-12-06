@@ -11,9 +11,24 @@ API REST (Node.js + Express + MySQL). Ver `AGENTES.md` para el contexto del proy
 
 ## Base de datos
 
-Scripts en `database/`, ejecutados con root: `00_usuario_bd.sql`, `01_schema_modulo1.sql`, `02_schema_modulo2.sql`, `03_schema_modulo3.sql`,
-`04_schema_modulo4.sql`, `05_schema_modulo5.sql`, `06_schema_modulo6.sql` y `06b_ajustes_modulo6.sql` (idempotentes; el 06b se ejecuta
-con un respaldo previo porque usa ALTER TABLE). Ejemplo: `Get-Content -Raw .\database\04_schema_modulo4.sql | & C:\xampp\mysql\bin\mysql.exe -u root`.
+Scripts en `database/`, en este orden y **siempre con root** (un administrador de MySQL). Nunca con `distrigo_app`: ese usuario
+solo tiene `SELECT, INSERT, UPDATE, DELETE` (lo crea el `00`) y no puede crear, cambiar ni borrar tablas.
+
+| Orden | Script | Que hace |
+|---|---|---|
+| 1 | `00_usuario_bd.sql` | Base `distrigo` y usuario `distrigo_app` con permisos solo de datos |
+| 2 | `01_schema_modulo1.sql` a `04_schema_modulo4.sql` | Modulos 1 a 4 |
+| 3 | `05_schema_modulo5.sql` | Modulo 5 (despachos y rutas) |
+| 4 | `06_schema_modulo6.sql` | Modulo 6: tabla `pagos` y relleno del contado ya entregado |
+| 5 | `06b_ajustes_modulo6.sql` | `comprobante` y un solo contado valido por pedido (ALTER TABLE: con respaldo previo) |
+| 6 | `06c_comprobantes_archivo.sql` | Plan R2: tabla nueva `comprobantes_archivo` (no toca `pagos`) |
+
+Todos son idempotentes. CREATE/ALTER TABLE confirman solos (no se deshacen con ROLLBACK). Para deshacer el 06c existe
+`06c_revertir.sql`: borra la tabla solo si esta vacia; si tiene filas, no cambia nada y muestra un aviso.
+Ejemplo: `Get-Content -Raw .\database\06c_comprobantes_archivo.sql | & C:\xampp\mysql\bin\mysql.exe -u root`.
+
+`npm test` necesita la base con todos estos scripts aplicados: sin el 06c, la suite `tests/r2.esquema.test.js` falla con
+"Falta la tabla comprobantes_archivo: ejecute database/06c_comprobantes_archivo.sql" (las demas no dependen de el).
 
 ## Modulo 4: pedidos
 
@@ -132,8 +147,8 @@ P6-34 (regresion de los modulos 1 a 5) es `npm test` completo.
 
 ## Archivo del comprobante en Cloudflare R2 (en construccion)
 
-Plan en `Planes/r2-comprobantes.md`. Fase R2-1 lista: configuracion, validaciones y servicio de almacenamiento (todavia sin
-endpoints ni tabla). Dependencias: `@aws-sdk/client-s3` y `@aws-sdk/s3-request-presigner` (R2 habla el protocolo S3).
+Plan en `Planes/r2-comprobantes.md`. Fase R2-1 lista: configuracion, validaciones y servicio de almacenamiento. Fase R2-2:
+tabla `comprobantes_archivo` (script `06c`, ver "Base de datos"). Todavia sin endpoints. Dependencias: `@aws-sdk/client-s3` y `@aws-sdk/s3-request-presigner` (R2 habla el protocolo S3).
 
 Variables de `.env` (ver `.env.example`): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (las 4 juntas
 o ninguna), `R2_COMPROBANTE_MAX_MB` (5 por defecto, 1 a 10) y `R2_ENDPOINT` (opcional; por defecto el de la cuenta).
@@ -145,6 +160,7 @@ o ninguna), `R2_COMPROBANTE_MAX_MB` (5 por defecto, 1 a 10) y `R2_ENDPOINT` (opc
 | Archivo | Que prueba | Puerto |
 |---|---|---|
 | `tests/r2.unit.test.js` | Tipo, tamano y llave del archivo; variables `R2_*`; URL firmadas; HEAD/DELETE contra un R2 simulado | sin servidor ni BD |
+| `tests/r2.esquema.test.js` | Tabla `comprobantes_archivo`: llaves unicas, CHECK, FK RESTRICT, un archivo por pago (ROLLBACK al final). Requiere el 06c | sin servidor |
 
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
 
