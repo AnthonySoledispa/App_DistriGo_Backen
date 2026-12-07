@@ -226,6 +226,18 @@ Endpoints (las URL firmadas se responden con `Cache-Control: no-store`):
 
 Avisos al repartidor cuando se le despacha un pedido o se le asigna, reasigna o quita una ruta. Plan gratuito Spark, sin tarjeta. **Apagadas por defecto**: sin configurar, el backend funciona igual.
 
+**Activarlas (una vez por PC):**
+1. En `console.firebase.google.com`, cree un proyecto (plan Spark; sin Google Analytics) y agregue una app **Android** con el paquete
+   `ec.edu.espam.distrigo_repartidor`. Descargue `google-services.json` a `App-Distribucion-Frontend/android/app/`.
+2. Configuracion del proyecto → **Cuentas de servicio** → **Generar nueva clave privada**. Guarde el archivo como
+   `Proyecto_DistriGO/secretos/firebase-admin.json` (fuera de los repositorios; nunca en git ni en un chat).
+3. En `.env`: `FIREBASE_CREDENCIALES=../secretos/firebase-admin.json` y reinicie el backend.
+4. Compile la app con ese `google-services.json` (ver el README de la app). Probado de punta a punta en un Honor con
+   Android 15 (M30): app abierta, en segundo plano, cerrada y despues del logout.
+
+Al arrancar en modo firebase, `firebase-admin` muestra el aviso "The `fromJSON` method is deprecated": viene de su libreria
+interna de autenticacion de Google, no de este codigo, y no afecta el envio.
+
 | Variable | Uso |
 |---|---|
 | `FIREBASE_CREDENCIALES` | Ruta al JSON de la cuenta de servicio (relativa a esta carpeta o absoluta), p. ej. `../secretos/firebase-admin.json`. Vacia = apagadas |

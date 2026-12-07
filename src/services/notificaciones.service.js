@@ -72,7 +72,8 @@ function obtenerMensajeria() {
     const { initializeApp, cert, getApps } = require('firebase-admin/app');
     const { getMessaging } = require('firebase-admin/messaging');
     const app = getApps().find((a) => a.name === 'distrigo')
-      ?? initializeApp({ credential: cert(env.firebase.credenciales), projectId: env.firebase.credenciales.projectId }, 'distrigo');
+      // cert() recibe una COPIA: firebase-admin le agrega campos (project_id) y env.firebase.credenciales esta congelado.
+      ?? initializeApp({ credential: cert({ ...env.firebase.credenciales }), projectId: env.firebase.credenciales.projectId }, 'distrigo');
     mensajeria = getMessaging(app);
   }
   return mensajeria;

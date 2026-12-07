@@ -181,4 +181,25 @@ describe('notificaciones.service: envio', () => {
     assert.ok(r.error, 'trae el codigo del error');
     assert.ok(!r.stderr.includes('NOESUNACLAVEREAL'));
   });
+
+  // F-5: con la clave REAL fallaba con "Cannot add property project_id, object is not extensible": cert() de
+  // firebase-admin modifica el objeto que recibe y env.firebase.credenciales esta congelado. Se pasa una copia.
+  test('modo firebase: cert() recibe una copia modificable de las credenciales (no el objeto congelado de env)', async () => {
+    const r = await correr(`
+      const app = require('firebase-admin/app');
+      let visto = null;
+      require.cache[require.resolve('firebase-admin/app')].exports = { ...app, cert: (c) => {
+        visto = { extensible: Object.isExtensible(c), proyecto: c.projectId };
+        c.project_id = c.projectId; // lo que hace firebase-admin por dentro
+        throw Object.assign(new Error('cert simulado'), { code: 'prueba/cert' });
+      } };
+      const n = require('./src/services/notificaciones.service');
+      const res = await n.enviarATokens(['tok-a'], n.mensajeRutaRetirada({ rutaNombre: 'Centro', fecha: '2099-01-01' }));
+      process.stdout.write(JSON.stringify({ visto, error: res.error, congelado: Object.isFrozen(require('./src/config/env').firebase.credenciales) }));
+    `, { FIREBASE_CREDENCIALES: escribir('copia.json', cuenta()) });
+    assert.equal(r.lanzo, undefined);
+    assert.deepEqual(r.visto, { extensible: true, proyecto: 'distrigo-prueba' });
+    assert.equal(r.error, 'prueba/cert');
+    assert.equal(r.congelado, true, 'la configuracion sigue congelada');
+  });
 });
