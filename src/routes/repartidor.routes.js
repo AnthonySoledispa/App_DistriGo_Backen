@@ -11,5 +11,7 @@ router.get('/ruta-hoy', ctrl.rutaHoy);
 router.get('/entregas/:id', ctrl.obtenerEntrega);
 router.patch('/entregas/:id/confirmar', ctrl.confirmar);
 router.post('/entregas/:id/comprobante', ctrl.solicitarComprobante); // plan R2
+router.put('/dispositivo', ctrl.registrarDispositivo); // plan Firebase
+router.delete('/dispositivo', ctrl.borrarDispositivo); // plan Firebase
 
 module.exports = router;

@@ -222,10 +222,9 @@ Endpoints (las URL firmadas se responden con `Cache-Control: no-store`):
 | `tests/r2.http.test.js` | Subida firmada, contenido real (tamano y firma) con borrado si no coincide, vinculo al confirmar y al abonar, lectura solo admin, R2 caido, huerfanos y limpieza E2E, con un R2 simulado (`R2_ENDPOINT`) | 3120 (con R2), 3121 (sin R2) |
 | `tests/r2.esquema.test.js` | Tabla `comprobantes_archivo`: llaves unicas, CHECK, FK RESTRICT, un archivo por pago (ROLLBACK al final). Requiere el 06c | sin servidor |
 
-## Notificaciones push (Firebase Cloud Messaging) — plan Firebase, fase F-1
+## Notificaciones push (Firebase Cloud Messaging) — plan Firebase
 
-Avisos al repartidor cuando se le despacha un pedido o se le asigna, reasigna o quita una ruta (los endpoints y los
-avisos llegan en F-3). Plan gratuito Spark, sin tarjeta. **Apagadas por defecto**: sin configurar, el backend funciona igual.
+Avisos al repartidor cuando se le despacha un pedido o se le asigna, reasigna o quita una ruta. Plan gratuito Spark, sin tarjeta. **Apagadas por defecto**: sin configurar, el backend funciona igual.
 
 | Variable | Uso |
 |---|---|
@@ -239,9 +238,26 @@ avisos llegan en F-3). Plan gratuito Spark, sin tarjeta. **Apagadas por defecto*
   Nunca lanza: un fallo de envio solo queda en el log, que muestra solo los ultimos 6 caracteres de cada token.
 - Modo registro: un token que empieza con `token-invalido` se reporta como rechazado y uno con `falla-envio` simula un fallo.
 
+| Metodo y ruta | Rol | Que hace |
+|---|---|---|
+| `PUT /api/repartidor/dispositivo` | repartidor | `{token, plataforma?: 'android'}`. Guarda el token FCM en la sesion actual (reemplaza el anterior de esa sesion; si el token era de otra sesion, pasa a esta). 200 `{registrado: true, plataforma}`, sin devolver el token. 400 si el token esta vacio, pasa de 512 caracteres o tiene caracteres fuera de `A-Z a-z 0-9 _ : . -` |
+| `DELETE /api/repartidor/dispositivo` | repartidor | Borra el token de la sesion actual (la app lo llama antes del logout). 200 `{borrado: true/false}` |
+
+| Evento | A quien | Aviso |
+|---|---|---|
+| `POST /api/pedidos/:id/despachar` | repartidor de la asignacion | "Nuevo pedido para hoy" (u "para el dd/mm") · "PED-000123 · Tienda · Ruta X" |
+| `POST /api/asignaciones` | repartidor asignado | "Ruta asignada" · "Ruta X para hoy" |
+| `PATCH /api/asignaciones/:id` (otro repartidor) | nuevo / anterior | "Ruta asignada" con las entregas pendientes / "Ruta reasignada" |
+| `DELETE /api/asignaciones/:id` | quien la tenia | "Ruta retirada" |
+
+- Se envian **despues del commit** y sin esperarlos: la respuesta no cambia ni falla si Firebase no responde.
+- Solo para fechas de hoy en adelante (reasignar entregas atrasadas no avisa) y solo a sesiones abiertas y no vencidas
+  de usuarios activos (la inactividad de 30 min no importa). Los tokens que FCM rechaza se borran.
+
 | Archivo | Que prueba | Puerto |
 |---|---|---|
 | `tests/dispositivos.esquema.test.js` | Tabla `dispositivos`: un token por sesion y un dueno por token, token en `ascii_bin`, CHECK del token, FK CASCADE (ROLLBACK al final). Requiere el 07 | sin servidor |
+| `tests/notificaciones.http.test.js` | PUT/DELETE del dispositivo (mover, reemplazar, validar, 403/401) y avisos al despachar, crear, cambiar y eliminar asignaciones: destinatario y texto, nada por dias pasados ni a sesiones cerradas o vencidas, borrado de tokens rechazados, despacho 200 aunque falle el envio. Requiere el 07 | 3130 (modo registro) |
 | `tests/notificaciones.unit.test.js` | Variables `FIREBASE_*` (apagado, valida, errores sin filtrar la clave, prioridad del registro), token, textos sin montos, fechas vigentes, forma del mensaje a FCM, envio en modo registro y fallos que no lanzan | sin servidor ni BD |
 
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)

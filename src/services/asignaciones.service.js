@@ -5,6 +5,7 @@ const { conTransaccion } = require('../config/db');
 const { hoyNegocio } = require('../utils/fechas');
 const Asignacion = require('../models/asignacion.model');
 const Ruta = require('../models/ruta.model');
+const notificaciones = require('./notificaciones.service'); // plan Firebase: avisos DESPUES del commit
 
 const duplicada = () => new HttpError(409, 'ASIGNACION_DUPLICADA', 'La ruta ya tiene un repartidor asignado en esa fecha.');
 const noEncontrada = () => new HttpError(404, 'ASIGNACION_NO_ENCONTRADA', 'Asignacion no encontrada.');
@@ -35,11 +36,14 @@ async function crearAsignacion(usuarioId, { ruta_id: rutaId, repartidor_id: repa
     if (esDuplicado(err)) throw duplicada();
     throw err;
   }
-  return Asignacion.buscarPorId(id);
+  const a = await Asignacion.buscarPorId(id);
+  notificaciones.avisarDespues([{ usuarioId: a.repartidor_id, mensaje: notificaciones.mensajeRutaAsignada(
+    { rutaNombre: a.ruta_nombre, fecha: a.fecha, pendientes: Number(a.pedidos_despachados) }) }], a.fecha);
+  return a;
 }
 
 async function cambiarRepartidor(id, { repartidor_id: repartidorId }) {
-  await conTransaccion(async (conexion) => {
+  const anteriorId = await conTransaccion(async (conexion) => {
     const actual = await Asignacion.bloquearPorId(id, conexion);
     if (!actual) throw noEncontrada();
     // Hoy en adelante ("hoy" en la zona del negocio): siempre. Un dia pasado solo si quedan pedidos
@@ -54,21 +58,36 @@ async function cambiarRepartidor(id, { repartidor_id: repartidorId }) {
     }
     await validarRepartidor(repartidorId, conexion);
     await Asignacion.cambiarRepartidor(id, repartidorId, conexion);
+    return actual.repartidor_id;
   });
-  return Asignacion.buscarPorId(id);
+  const a = await Asignacion.buscarPorId(id);
+  // Sin aviso si el repartidor no cambio. Un dia pasado (entregas atrasadas) tampoco avisa (D-F1, lo filtra avisarDespues).
+  if (anteriorId !== a.repartidor_id) {
+    const datos = { rutaNombre: a.ruta_nombre, fecha: a.fecha, pendientes: Number(a.pedidos_despachados) };
+    notificaciones.avisarDespues([
+      { usuarioId: a.repartidor_id, mensaje: notificaciones.mensajeRutaAsignada(datos) },
+      { usuarioId: anteriorId, mensaje: notificaciones.mensajeRutaReasignada(datos) },
+    ], a.fecha);
+  }
+  return a;
 }
 
 async function eliminarAsignacion(id) {
+  let borrada;
   try {
-    await conTransaccion(async (conexion) => {
+    borrada = await conTransaccion(async (conexion) => {
       if (!(await Asignacion.bloquearPorId(id, conexion))) throw noEncontrada();
       if ((await Asignacion.contarPedidos(id, conexion)) > 0) throw enUso();
+      const a = await Asignacion.buscarPorId(id, conexion); // para el aviso (ruta y repartidor), antes de borrarla
       await Asignacion.eliminar(id, conexion);
+      return a;
     });
   } catch (err) {
     if (err && err.code === 'ER_ROW_IS_REFERENCED_2') throw enUso();
     throw err;
   }
+  notificaciones.avisarDespues([{ usuarioId: borrada.repartidor_id,
+    mensaje: notificaciones.mensajeRutaRetirada({ rutaNombre: borrada.ruta_nombre, fecha: borrada.fecha }) }], borrada.fecha);
   return { id };
 }
 

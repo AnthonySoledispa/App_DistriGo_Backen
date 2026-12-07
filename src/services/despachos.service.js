@@ -24,6 +24,7 @@ const { obtenerEstadoCredito } = require('./clientes.service');
 const cobros = require('./cobros.service');
 const comprobantes = require('./comprobantes.service');
 const Pago = require('../models/pago.model');
+const notificaciones = require('./notificaciones.service'); // plan Firebase: avisos DESPUES del commit
 
 const METODOS_PAGO = ['efectivo', 'transferencia'];
 
@@ -36,7 +37,7 @@ function noDespachable(estado) {
 }
 
 async function despacharPedido(usuarioId, pedidoId, { ruta_id: rutaIdCuerpo, fecha_entrega: fechaCuerpo } = {}) {
-  await conTransaccion(async (conexion) => {
+  const aviso = await conTransaccion(async (conexion) => {
     // 1. Pedido (bloqueado).
     const pedido = await Pedido.bloquear(pedidoId, conexion);
     if (!pedido) throw new HttpError(404, 'PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado.');
@@ -113,8 +114,13 @@ async function despacharPedido(usuarioId, pedidoId, { ruta_id: rutaIdCuerpo, fec
     if ((await Pedido.registrarDespacho(pedidoId, asignacion.id, conexion)) === 0) throw noDespachable('desconocido');
     const motivo = `Ruta ${ruta.nombre} · repartidor ${repartidor.nombre} · entrega ${fechaLegible(fecha)}`.slice(0, 255);
     await pedidos.cambiarEstado(conexion, pedidoId, 'despachado', { usuarioId, motivo });
+    return { repartidorId: asignacion.repartidor_id, tiendaNombre: cabecera.cliente_nombre, rutaNombre: ruta.nombre, fecha };
   });
-  return pedidos.obtenerDetalle(pedidoId);
+  const detalle = await pedidos.obtenerDetalle(pedidoId);
+  // Plan Firebase: aviso al repartidor despues del commit; nunca cambia la respuesta ni la hace fallar.
+  notificaciones.avisarDespues([{ usuarioId: aviso.repartidorId,
+    mensaje: notificaciones.mensajeDespacho({ pedidoId, pedidoNumero: detalle?.numero, ...aviso }) }], aviso.fecha);
+  return detalle;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

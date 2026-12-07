@@ -4,6 +4,7 @@ const { cuerpoObjeto, idDeRuta } = require('../utils/peticion');
 const V = require('../utils/validacionesDespachos');
 const servicio = require('../services/despachos.service');
 const comprobantes = require('../services/comprobantes.service');
+const dispositivos = require('../services/dispositivos.service');
 
 // El repartidor siempre sale del token (req.usuario.id): nunca del cuerpo ni de la URL.
 async function rutaHoy(req, res) {
@@ -28,4 +29,13 @@ async function solicitarComprobante(req, res) {
   res.set('Cache-Control', 'no-store').status(201).json({ ok: true, data });
 }
 
-module.exports = { rutaHoy, obtenerEntrega, confirmar, solicitarComprobante };
+// Plan Firebase: token FCM de la sesion actual (la del JWT). La respuesta nunca devuelve el token.
+async function registrarDispositivo(req, res) {
+  res.json({ ok: true, data: await dispositivos.registrar(req.usuario.id, req.sesion.id, cuerpoObjeto(req)) });
+}
+
+async function borrarDispositivo(req, res) {
+  res.json({ ok: true, data: await dispositivos.borrar(req.sesion.id) });
+}
+
+module.exports = { rutaHoy, obtenerEntrega, confirmar, solicitarComprobante, registrarDispositivo, borrarDispositivo };

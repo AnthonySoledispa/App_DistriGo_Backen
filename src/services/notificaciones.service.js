@@ -123,9 +123,40 @@ async function enviarATokens(tokens, mensaje) {
 
 const configurado = () => env.firebase.configurado;
 
+/**
+ * Envia `mensaje` a las sesiones vigentes del usuario y borra los tokens que FCM rechaza. Nunca lanza.
+ * Devuelve { enviados, rechazados, error? } (sin Firebase configurado no consulta la BD).
+ */
+async function avisarUsuario(usuarioId, mensaje) {
+  if (!configurado()) return { enviados: 0, rechazados: [] };
+  try {
+    // Carga perezosa: las pruebas unitarias de este archivo no abren la BD.
+    const Dispositivo = require('../models/dispositivo.model');
+    const r = await enviarATokens(await Dispositivo.tokensVigentes(usuarioId), mensaje);
+    if (r.rechazados.length) await Dispositivo.borrarTokens(r.rechazados);
+    return r;
+  } catch (e) {
+    console.warn(`[notificaciones] no se pudo avisar al usuario ${usuarioId}: ${e?.code || e?.message || e}`);
+    return { enviados: 0, rechazados: [], error: e?.code || 'ERROR_AVISO' };
+  }
+}
+
+/**
+ * Para los servicios, DESPUES del commit: programa los avisos sin esperarlos, asi la respuesta HTTP no depende de FCM.
+ * `avisos` = [{ usuarioId, mensaje }]. Solo fechas de hoy en adelante (D-F1); si Firebase esta apagado no hace nada.
+ */
+function avisarDespues(avisos, fecha) {
+  if (!configurado() || !esVigente(fecha)) return;
+  const lista = avisos.filter((a) => a && a.usuarioId && a.mensaje);
+  if (!lista.length) return;
+  setImmediate(() => {
+    Promise.all(lista.map((a) => avisarUsuario(a.usuarioId, a.mensaje))).catch(() => {});
+  });
+}
+
 module.exports = {
   TOKEN_MAX, TIPOS, configurado, validarToken, esVigente,
   mensajeDespacho, mensajeRutaAsignada, mensajeRutaReasignada, mensajeRutaRetirada,
-  enviarATokens,
+  enviarATokens, avisarUsuario, avisarDespues,
   aMulticast, // exportado para las pruebas (forma del mensaje que va a FCM)
 };

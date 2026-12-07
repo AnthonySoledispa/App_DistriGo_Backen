@@ -48,9 +48,9 @@ async function buscarPorRutaFecha(rutaId, fecha, conexion, { bloquear = false } 
   return f[0] ?? null;
 }
 
-/** Bloquea la asignacion (FOR UPDATE). Devuelve { id, fecha ('YYYY-MM-DD') } o null. */
+/** Bloquea la asignacion (FOR UPDATE). Devuelve { id, fecha ('YYYY-MM-DD'), repartidor_id } o null. */
 async function bloquearPorId(id, conexion) {
-  const f = await ejecutar(conexion, 'SELECT id, fecha FROM asignaciones_ruta WHERE id = ? FOR UPDATE', [id]);
+  const f = await ejecutar(conexion, 'SELECT id, fecha, repartidor_id FROM asignaciones_ruta WHERE id = ? FOR UPDATE', [id]);
   return f[0] ?? null;
 }
 
