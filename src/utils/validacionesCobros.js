@@ -7,6 +7,7 @@ const { validarCampos } = I;
 const { MAX_TOTAL } = require('./montos');
 const { validarFechaISO, hoyNegocio, diasEntre } = require('./fechas');
 const { aCentavos } = require('./credito');
+const { validarLlave } = require('./validacionesComprobanteArchivo');
 
 const METODOS = ['efectivo', 'transferencia'];
 const TIPOS = ['contado', 'abono'];
@@ -58,6 +59,13 @@ function validarComprobante(valor) {
   return { valor: t };
 }
 
+/** Archivo del comprobante (plan R2, D-R1: opcional): solo con transferencia. Agrega el error en `campo`. */
+function exigirArchivoConTransferencia(datos, errores, campo) {
+  if (datos.archivo && datos.metodo !== 'transferencia' && !errores.some((e) => e.campo === campo)) {
+    errores.push({ campo, mensaje: 'El archivo del comprobante solo se adjunta a pagos por transferencia.' });
+  }
+}
+
 /** Con transferencia el comprobante es obligatorio; con efectivo es opcional. Agrega el error en `campo`. */
 function exigirComprobante(datos, errores, campo) {
   const yaFallo = errores.some((e) => e.campo === campo);
@@ -79,8 +87,11 @@ function validarRegistroPago(cuerpo) {
     metodo: validarMetodo,
     comprobante: validarComprobante,
     observacion: validarObservacion,
+    archivo: validarLlave,
   }, { requeridos: ['pedido_id', 'monto'] });
   exigirComprobante(r.datos, r.errores, 'comprobante');
+  exigirArchivoConTransferencia(r.datos, r.errores, 'archivo');
+  if (r.datos.archivo === null) delete r.datos.archivo; // vacio = sin archivo
   if (r.errores.length === 0) {
     if (r.datos.fecha_pago === undefined) r.datos.fecha_pago = hoyNegocio();
     if (r.datos.metodo === undefined) r.datos.metodo = 'efectivo';
@@ -118,10 +129,15 @@ function validarAnulacion(cuerpo) {
  */
 function validarCobroEntrega(cobro) {
   if (!esObjeto(cobro)) return { errores: [{ campo: 'cobro', mensaje: 'El cobro debe ser un objeto con monto y metodo.' }] };
-  const r = validarCampos(cobro, { monto: validarMonto, metodo: validarMetodo, comprobante: validarComprobante }, { requeridos: ['monto'] });
+  const r = validarCampos(cobro, {
+    monto: validarMonto, metodo: validarMetodo, comprobante: validarComprobante, archivo: validarLlave,
+  }, { requeridos: ['monto'] });
   exigirComprobante(r.datos, r.errores, 'comprobante');
+  exigirArchivoConTransferencia({ ...r.datos, metodo: r.datos.metodo ?? 'efectivo' }, r.errores, 'archivo');
   if (r.errores.length) return { errores: r.errores.map((e) => ({ campo: `cobro.${e.campo}`, mensaje: e.mensaje })) };
-  return { valor: { monto: r.datos.monto, metodo: r.datos.metodo ?? 'efectivo', comprobante: r.datos.comprobante ?? null } };
+  const valor = { monto: r.datos.monto, metodo: r.datos.metodo ?? 'efectivo', comprobante: r.datos.comprobante ?? null };
+  if (r.datos.archivo) valor.archivo = r.datos.archivo; // plan R2: solo si se envio
+  return { valor };
 }
 
 const dinero = (n) => `$${(aCentavos(n) / 100).toFixed(2)}`;

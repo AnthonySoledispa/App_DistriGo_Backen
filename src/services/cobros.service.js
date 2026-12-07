@@ -22,6 +22,7 @@ const Pedido = require('../models/pedido.model');
 const Pago = require('../models/pago.model');
 const Cliente = require('../models/cliente.model');
 const clientes = require('./clientes.service');
+const comprobantes = require('./comprobantes.service'); // plan R2: archivo del comprobante
 
 const dinero = (n) => `$${(aCentavos(n) / 100).toFixed(2)}`;
 const fechaLegible = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -104,6 +105,10 @@ async function respuesta(pagoId, pedidoId) {
 async function registrarPago(usuarioId, cuerpo) {
   const { datos, errores } = V.validarRegistroPago(cuerpo);
   if (errores.length) throw errorValidacion('Datos de pago invalidos.', errores);
+  // Plan R2: el archivo (opcional, solo transferencia) se verifica en R2 ANTES de abrir la transaccion.
+  const archivoId = datos.archivo
+    ? await comprobantes.verificarParaVincular(usuarioId, datos.pedido_id, datos.archivo, 'archivo')
+    : null;
 
   const { pagoId } = await conTransaccion(async (cx) => {
     // 1. Pedido bloqueado.
@@ -126,9 +131,11 @@ async function registrarPago(usuarioId, cuerpo) {
       pedido_id: pedido.id, tipo: 'abono', monto: datos.monto, metodo: datos.metodo, comprobante: datos.comprobante,
       fecha_pago: datos.fecha_pago, observacion: datos.observacion, cobrado_por: usuarioId,
     }, cx);
+    // 6. Archivo del comprobante unido al pago en la misma transaccion (409 si otro pago lo tomo).
+    if (archivoId) await comprobantes.vincular(cx, archivoId, id);
     return { pagoId: id };
   });
-  // 6. Tras el commit: pago, resumen del pedido y saldo de la tienda.
+  // 7. Tras el commit: pago, resumen del pedido y saldo de la tienda.
   return respuesta(pagoId, datos.pedido_id);
 }
 
@@ -162,9 +169,10 @@ async function anularPago(usuarioId, pagoId, cuerpo) {
  * ya bloqueado y despues de pasarlo a 'entregado'. Si falla, el llamador revierte todo (el pedido sigue despachado).
  * pedido: { id, tipo_pago, total }; cobro: { monto, metodo, comprobante } validado o undefined.
  * Un pedido al contado sin cobro siempre da 400 en `cobro` (D2).
+ * archivoId (plan R2): archivo del comprobante ya verificado por comprobantes.verificarParaVincular, o null.
  * Devuelve el id del pago creado o null (credito sin abono).
  */
-async function registrarCobroEntrega(cx, { pedido, repartidorId, cobro }) {
+async function registrarCobroEntrega(cx, { pedido, repartidorId, cobro, archivoId = null }) {
   let datos;
   if (cobro !== undefined && cobro !== null) {
     const c = V.validarCobroEntrega(cobro);
@@ -183,8 +191,9 @@ async function registrarCobroEntrega(cx, { pedido, repartidorId, cobro }) {
     if (aCentavos(cobro.monto) > aCentavos(saldo)) throw excedeSaldo(pedido.id, saldo, cobro.monto);
     datos = { tipo: 'abono', monto: cobro.monto, metodo: cobro.metodo, comprobante: cobro.comprobante, observacion: null };
   }
+  let pagoId;
   try {
-    return await Pago.crear({ pedido_id: pedido.id, ...datos, fecha_pago: hoyNegocio(), cobrado_por: repartidorId }, cx);
+    pagoId = await Pago.crear({ pedido_id: pedido.id, ...datos, fecha_pago: hoyNegocio(), cobrado_por: repartidorId }, cx);
   } catch (err) {
     // El indice uq_pagos_contado_valido (06b) impide un segundo cobro de contado del mismo pedido.
     if (err && err.code === 'ER_DUP_ENTRY') {
@@ -192,6 +201,8 @@ async function registrarCobroEntrega(cx, { pedido, repartidorId, cobro }) {
     }
     throw err;
   }
+  if (archivoId) await comprobantes.vincular(cx, archivoId, pagoId);
+  return pagoId;
 }
 
 /** GET /pagos (RNF-03): { items, total, pagina, limite, resumen: { total_valido } }. */

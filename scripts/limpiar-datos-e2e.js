@@ -1,6 +1,8 @@
 'use strict';
 // Borra los datos de las pruebas E2E del panel (producto, categoria o unidad cuyo nombre empieza por "E2E ")
-// en una sola transaccion. Orden: pagos de pedidos E2E (M6, FK RESTRICT), movimientos_inventario de pedidos E2E,
+// en una sola transaccion. Orden: comprobantes_archivo de pedidos E2E (plan R2, FK RESTRICT a pagos y pedidos; solo
+// el registro: el objeto en R2, si lo hubiera, lo borra `npm run limpiar:comprobantes` o queda en el bucket de pruebas),
+// pagos de pedidos E2E (M6, FK RESTRICT), movimientos_inventario de pedidos E2E,
 // pedido_estados, pedido_detalle, pedidos,
 // asignaciones_ruta de rutas E2E, clientes, rutas, movimientos_inventario/lotes/productos E2E, categorias, unidades_medida.
 // Los pedidos borrados son los de una tienda "E2E " o los que tengan alguna linea con un producto E2E (las FK RESTRICT
@@ -61,7 +63,7 @@ const PARAMS_PRODUCTO = [PATRON, PATRON, PATRON];
 async function limpiar({ simular = false } = {}) {
   return enTransaccion(async (c) => {
     const ejecutar = async (sql, params) => (await c.execute(sql, params))[0].affectedRows;
-    const conteos = { pagos: 0, movimientos_de_pedidos: 0, pedido_estados: 0, pedido_detalle: 0, pedidos: 0 };
+    const conteos = { comprobantes_archivo: 0, pagos: 0, movimientos_de_pedidos: 0, pedido_estados: 0, pedido_detalle: 0, pedidos: 0 };
     // Pedidos E2E: de una tienda E2E o con alguna linea de un producto E2E. Se leen primero los ids para no
     // referenciar en una subconsulta la misma tabla que se borra.
     const [filas] = await c.execute(
@@ -72,7 +74,8 @@ async function limpiar({ simular = false } = {}) {
     const pedidos = filas.map((f) => f.id);
     if (pedidos.length) {
       const marcas = pedidos.map(() => '?').join(', ');
-      // Pagos primero: la FK RESTRICT de pagos.pedido_id impediria borrar los pedidos (M6).
+      // Archivos de comprobante primero (FK RESTRICT a pagos y pedidos, plan R2), despues los pagos (FK RESTRICT, M6).
+      conteos.comprobantes_archivo = await ejecutar(`DELETE FROM comprobantes_archivo WHERE pedido_id IN (${marcas})`, pedidos);
       conteos.pagos = await ejecutar(`DELETE FROM pagos WHERE pedido_id IN (${marcas})`, pedidos);
       conteos.movimientos_de_pedidos = await ejecutar(
         `DELETE FROM movimientos_inventario WHERE referencia_tipo = 'pedido' AND referencia_id IN (${marcas})`, pedidos);

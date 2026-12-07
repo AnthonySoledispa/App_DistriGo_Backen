@@ -76,6 +76,23 @@ async function existe(llave) {
   }
 }
 
+/**
+ * Primeros `n` bytes del archivo (GET con Range, no se descarga entero), para verificar su firma.
+ * Buffer (vacio si el archivo esta vacio); null si no existe; 503 si R2 no responde.
+ */
+async function primerosBytes(llave, n) {
+  const c = obtenerCliente();
+  try {
+    const r = await c.send(new GetObjectCommand({ Bucket: env.r2.bucket, Key: llave, Range: `bytes=0-${n - 1}` }));
+    return Buffer.from(await r.Body.transformToByteArray()).subarray(0, n);
+  } catch (err) {
+    const estado = err?.$metadata?.httpStatusCode;
+    if (estado === 404 || err?.name === 'NoSuchKey' || err?.name === 'NotFound') return null;
+    if (estado === 416 || err?.name === 'InvalidRange') return Buffer.alloc(0); // archivo vacio
+    throw noDisponible();
+  }
+}
+
 /** Borra el archivo (si no existe, no es error). 503 si R2 no responde. */
 async function borrar(llave) {
   const c = obtenerCliente();
@@ -86,4 +103,4 @@ async function borrar(llave) {
   }
 }
 
-module.exports = { SEGUNDOS_URL, configurado, urlSubida, urlLectura, existe, borrar };
+module.exports = { SEGUNDOS_URL, configurado, exigirConfigurado, urlSubida, urlLectura, existe, primerosBytes, borrar };

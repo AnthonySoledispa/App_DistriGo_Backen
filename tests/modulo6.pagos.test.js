@@ -25,7 +25,7 @@ const hoy = () => hoyNegocio();
 
 const CLAVES_PAGO = ['id', 'numero', 'pedido_id', 'pedido_numero', 'cliente_id', 'cliente_nombre', 'tipo', 'monto', 'metodo',
   'comprobante', 'fecha_pago', 'observacion', 'cobrado_por', 'cobrado_por_nombre', 'cobrado_por_rol', 'estado', 'anulado_por',
-  'anulado_por_nombre', 'anulado_en', 'motivo_anulacion', 'creado_en'].sort();
+  'anulado_por_nombre', 'anulado_en', 'motivo_anulacion', 'creado_en', 'tiene_archivo'].sort(); // R2-3: tiene_archivo
 
 async function api(metodo, ruta, { token = tokenAdmin, cuerpo, crudo } = {}) {
   const h = {};

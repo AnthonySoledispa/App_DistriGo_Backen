@@ -22,6 +22,7 @@ const pedidos = require('./pedidos.service'); // referencia al modulo (no desest
 const inventario = require('./inventario.service');
 const { obtenerEstadoCredito } = require('./clientes.service');
 const cobros = require('./cobros.service');
+const comprobantes = require('./comprobantes.service');
 const Pago = require('../models/pago.model');
 
 const METODOS_PAGO = ['efectivo', 'transferencia'];
@@ -198,6 +199,11 @@ function noConfirmable(estado) {
 
 /** cobro: { monto, metodo, comprobante } ya validado o undefined (RF-44). */
 async function confirmarEntrega(repartidorId, pedidoId, observacion, cobro) {
+  // Plan R2: si viene el archivo del comprobante (cobro.archivo, ya validado en forma), se verifica en R2 ANTES de la
+  // transaccion (dueno, pedido, vigencia, tamano real y firma). Si R2 no responde: 503 y la entrega no se confirma.
+  const archivoId = cobro && cobro.archivo
+    ? await comprobantes.verificarParaVincular(repartidorId, pedidoId, cobro.archivo, 'cobro.archivo')
+    : null;
   await conTransaccion(async (conexion) => {
     const p = await Pedido.bloquearConAsignacion(pedidoId, conexion);
     if (!p || p.asignacion_id === null || p.repartidor_id !== repartidorId) throw entregaNoEncontrada();
@@ -210,7 +216,7 @@ async function confirmarEntrega(repartidorId, pedidoId, observacion, cobro) {
     await pedidos.cambiarEstado(conexion, pedidoId, 'entregado', { usuarioId: repartidorId, motivo: observacion ?? null });
     // Cobro con el pedido ya bloqueado y entregado; si lanza, conTransaccion revierte la entrega.
     const pedido = await Pedido.bloquear(pedidoId, conexion);
-    await cobros.registrarCobroEntrega(conexion, { pedido, repartidorId, cobro });
+    await cobros.registrarCobroEntrega(conexion, { pedido, repartidorId, cobro, archivoId });
   });
   return entregaDeRepartidor(repartidorId, pedidoId);
 }

@@ -9,6 +9,8 @@ const router = Router();
 router.use(verificarToken, permitirRoles('administrador'));
 
 router.get('/', ctrl.listar);
+router.post('/comprobante', ctrl.solicitarComprobante); // plan R2 (antes de /:id)
+router.get('/:id/comprobante', ctrl.verComprobante);
 router.get('/:id', ctrl.obtener);
 router.post('/', ctrl.registrar);
 router.patch('/:id/anular', ctrl.anular);

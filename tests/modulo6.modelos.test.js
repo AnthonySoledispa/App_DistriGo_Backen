@@ -71,7 +71,7 @@ describe('Modulo 6 (B3): modelo de pagos', () => {
     const pg = await Pago.buscarPorId(id, cx);
     assert.deepEqual(Object.keys(pg).sort(), ['anulado_en', 'anulado_por', 'anulado_por_nombre', 'cliente_id', 'cliente_nombre',
       'cobrado_por', 'cobrado_por_nombre', 'cobrado_por_rol', 'comprobante', 'creado_en', 'estado', 'fecha_pago', 'id',
-      'metodo', 'monto', 'motivo_anulacion', 'numero', 'observacion', 'pedido_id', 'pedido_numero', 'tipo'].sort());
+      'metodo', 'monto', 'motivo_anulacion', 'numero', 'observacion', 'pedido_id', 'pedido_numero', 'tiene_archivo', 'tipo'].sort()); // R2-3: tiene_archivo
     assert.equal(pg.numero, Pago.numero(id));
     assert.equal(pg.pedido_numero, `PED-${String(p).padStart(6, '0')}`);
     assert.equal(pg.cliente_id, t);

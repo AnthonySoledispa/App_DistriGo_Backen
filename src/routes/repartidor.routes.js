@@ -10,5 +10,6 @@ router.use(verificarToken, permitirRoles('repartidor'));
 router.get('/ruta-hoy', ctrl.rutaHoy);
 router.get('/entregas/:id', ctrl.obtenerEntrega);
 router.patch('/entregas/:id/confirmar', ctrl.confirmar);
+router.post('/entregas/:id/comprobante', ctrl.solicitarComprobante); // plan R2
 
 module.exports = router;

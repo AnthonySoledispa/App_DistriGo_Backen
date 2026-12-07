@@ -17,6 +17,9 @@ const mb = (bytes) => `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
 function validarSolicitudSubida(cuerpo, maxBytes) {
   const errores = [];
   const c = cuerpo && typeof cuerpo === 'object' && !Array.isArray(cuerpo) ? cuerpo : {};
+  for (const campo of Object.keys(c)) {
+    if (campo !== 'tipo_mime' && campo !== 'tamano_bytes') errores.push({ campo, mensaje: 'Campo no permitido.' });
+  }
   const tipo = typeof c.tipo_mime === 'string' ? c.tipo_mime.trim().toLowerCase() : c.tipo_mime;
   if (tipo === undefined || tipo === null || tipo === '') {
     errores.push({ campo: 'tipo_mime', mensaje: 'Indique el tipo de archivo.' });
@@ -57,4 +60,19 @@ function tipoDeLlave(llave) {
   return Object.keys(TIPOS).find((k) => TIPOS[k] === ext) ?? null;
 }
 
-module.exports = { TIPOS, LLAVE_MAX, validarSolicitudSubida, generarLlave, validarLlave, tipoDeLlave };
+/**
+ * Firma (primeros bytes) del contenido real segun el tipo registrado (verificacion al vincular, R2-3):
+ * JPEG FF D8 FF; PNG 89 50 4E 47 0D 0A 1A 0A; PDF 25 50 44 46 ("%PDF"). bytes: Buffer/Uint8Array o null.
+ */
+const FIRMAS = Object.freeze({
+  'image/jpeg': [0xFF, 0xD8, 0xFF],
+  'image/png': [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+  'application/pdf': [0x25, 0x50, 0x44, 0x46],
+});
+function coincideFirma(tipoMime, bytes) {
+  const firma = FIRMAS[tipoMime];
+  if (!firma || !bytes || bytes.length < firma.length) return false;
+  return firma.every((b, i) => bytes[i] === b);
+}
+
+module.exports = { TIPOS, LLAVE_MAX, FIRMAS, validarSolicitudSubida, generarLlave, validarLlave, tipoDeLlave, coincideFirma };

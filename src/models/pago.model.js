@@ -11,7 +11,8 @@ const { formatearNumero: numeroPedido } = require('./pedido.model');
 const SELECT_PAGO = `SELECT pg.id, pg.pedido_id, p.cliente_id, c.nombre AS cliente_nombre,
     pg.tipo, pg.monto, pg.metodo, pg.comprobante, pg.fecha_pago, pg.observacion,
     pg.cobrado_por, uc.nombre AS cobrado_por_nombre, uc.rol AS cobrado_por_rol,
-    pg.estado, pg.anulado_por, ua.nombre AS anulado_por_nombre, pg.anulado_en, pg.motivo_anulacion, pg.creado_en
+    pg.estado, pg.anulado_por, ua.nombre AS anulado_por_nombre, pg.anulado_en, pg.motivo_anulacion, pg.creado_en,
+    EXISTS (SELECT 1 FROM comprobantes_archivo ca WHERE ca.pago_id = pg.id) AS tiene_archivo
   FROM pagos pg
   JOIN pedidos p ON p.id = pg.pedido_id
   JOIN clientes c ON c.id = p.cliente_id
@@ -42,6 +43,7 @@ function mapear(f) {
     cobrado_por: f.cobrado_por, cobrado_por_nombre: f.cobrado_por_nombre, cobrado_por_rol: f.cobrado_por_rol,
     estado: f.estado, anulado_por: f.anulado_por, anulado_por_nombre: f.anulado_por_nombre,
     anulado_en: f.anulado_en, motivo_anulacion: f.motivo_anulacion, creado_en: f.creado_en,
+    tiene_archivo: Boolean(Number(f.tiene_archivo)), // plan R2: nunca la URL, solo si existe
   };
 }
 

@@ -42,6 +42,10 @@ describe('validarSolicitudSubida', () => {
     assert.equal(V.validarSolicitudSubida({ tipo_mime: ' IMAGE/PNG ', tamano_bytes: 1 }, 5 * MB).valor.extension, 'png');
     assert.equal(V.validarSolicitudSubida({ tipo_mime: 'application/pdf', tamano_bytes: 5 * MB }, 5 * MB).valor.extension, 'pdf');
   });
+  test('campos no permitidos', () => {
+    assert.deepEqual(V.validarSolicitudSubida({ tipo_mime: 'image/png', tamano_bytes: 5, llave: 'x' }, 5 * MB).errores,
+      [{ campo: 'llave', mensaje: 'Campo no permitido.' }]);
+  });
   test('faltan los dos campos o el cuerpo no es objeto', () => {
     for (const c of [{}, null, [], 'x']) assert.deepEqual(campos(V.validarSolicitudSubida(c, 5 * MB)), ['tipo_mime', 'tamano_bytes']);
   });
@@ -75,6 +79,44 @@ describe('generarLlave / validarLlave / tipoDeLlave', () => {
       'comprobantes/2026/13/3f1c2b9e-8a4d-4c1e-9b2a-1d2e3f4a5b6c.jpg', LLAVE.replace('.jpg', '.exe'), `${LLAVE}?x=1`, LLAVE.toUpperCase()]) {
       assert.deepEqual(V.validarLlave(v), { error: 'El archivo del comprobante no es válido.' }, String(v));
     }
+  });
+});
+
+describe('coincideFirma (contenido real, R2-3)', () => {
+  const b = (...x) => Buffer.from(x);
+  test('JPEG FF D8 FF, PNG 89 50 4E 47 0D 0A 1A 0A, PDF %PDF', () => {
+    assert.equal(V.coincideFirma('image/jpeg', b(0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0)), true);
+    assert.equal(V.coincideFirma('image/png', b(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)), true);
+    assert.equal(V.coincideFirma('application/pdf', Buffer.from('%PDF-1.7')), true);
+  });
+  test('tipo cruzado, firma incompleta, vacio, null o tipo desconocido -> false', () => {
+    assert.equal(V.coincideFirma('image/jpeg', b(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)), false);
+    assert.equal(V.coincideFirma('image/png', b(0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0)), false, 'PNG exige los 8 bytes');
+    assert.equal(V.coincideFirma('application/pdf', Buffer.from('%PD')), false);
+    assert.equal(V.coincideFirma('image/jpeg', Buffer.alloc(0)), false);
+    assert.equal(V.coincideFirma('image/jpeg', null), false);
+    assert.equal(V.coincideFirma('image/gif', Buffer.from('GIF89a')), false);
+  });
+});
+
+describe('campo archivo en cobro y abono (R2-3)', () => {
+  const C = require('../src/utils/validacionesCobros');
+  test('con transferencia se acepta; vacio = sin archivo; mal formado -> error', () => {
+    assert.deepEqual(C.validarCobroEntrega({ monto: 5, metodo: 'transferencia', comprobante: 'TRX-1', archivo: LLAVE }).valor,
+      { monto: 5, metodo: 'transferencia', comprobante: 'TRX-1', archivo: LLAVE });
+    assert.deepEqual(C.validarCobroEntrega({ monto: 5, metodo: 'transferencia', comprobante: 'TRX-1', archivo: null }).valor,
+      { monto: 5, metodo: 'transferencia', comprobante: 'TRX-1' });
+    assert.deepEqual(C.validarCobroEntrega({ monto: 5, metodo: 'transferencia', comprobante: 'TRX-1', archivo: 'x.jpg' }).errores,
+      [{ campo: 'cobro.archivo', mensaje: 'El archivo del comprobante no es válido.' }]);
+    const r = C.validarRegistroPago({ pedido_id: 1, monto: 5, metodo: 'transferencia', comprobante: 'TRX-1', archivo: LLAVE });
+    assert.deepEqual([r.errores, r.datos.archivo], [[], LLAVE]);
+    assert.equal('archivo' in C.validarRegistroPago({ pedido_id: 1, monto: 5, archivo: '' }).datos, false);
+  });
+  test('con efectivo (explicito o por defecto) -> error en archivo', () => {
+    const msj = 'El archivo del comprobante solo se adjunta a pagos por transferencia.';
+    assert.deepEqual(C.validarCobroEntrega({ monto: 5, archivo: LLAVE }).errores, [{ campo: 'cobro.archivo', mensaje: msj }]);
+    assert.deepEqual(C.validarCobroEntrega({ monto: 5, metodo: 'efectivo', archivo: LLAVE }).errores, [{ campo: 'cobro.archivo', mensaje: msj }]);
+    assert.deepEqual(C.validarRegistroPago({ pedido_id: 1, monto: 5, archivo: LLAVE }).errores, [{ campo: 'archivo', mensaje: msj }]);
   });
 });
 
@@ -141,7 +183,8 @@ describe('almacenamiento.service', () => {
 
   describe('existe / borrar contra un R2 simulado', () => {
     let servidor; let puerto; const vistas = [];
-    let modo = 'normal';
+    let modo = 'normal'; const rangos = [];
+    const JPEG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(100, 0x41)]);
     before(async () => {
       servidor = http.createServer((req, res) => {
         vistas.push(`${req.method} ${req.url.split('?')[0]}`);
@@ -149,6 +192,13 @@ describe('almacenamiento.service', () => {
         if (req.method === 'HEAD' && req.url.startsWith(`/distrigo-comprobantes/${LLAVE}`)) {
           res.writeHead(200, { 'Content-Length': '812345', 'Content-Type': 'image/jpeg' }); return res.end();
         }
+        if (req.method === 'GET' && req.url.startsWith(`/distrigo-comprobantes/${LLAVE}`)) {
+          rangos.push(req.headers.range);
+          const m = /^bytes=0-(\d+)$/.exec(req.headers.range || '');
+          const trozo = m ? JPEG.subarray(0, Number(m[1]) + 1) : JPEG;
+          res.writeHead(m ? 206 : 200, { 'Content-Length': trozo.length, 'Content-Type': 'image/jpeg' }); return res.end(trozo);
+        }
+        if (req.method === 'GET') { rangos.push(req.headers.range); res.writeHead(404, { 'Content-Type': 'application/xml' }); return res.end('<Error><Code>NoSuchKey</Code></Error>'); }
         if (req.method === 'DELETE') { res.writeHead(204); return res.end(); }
         res.writeHead(404); return res.end();
       });
@@ -165,6 +215,12 @@ describe('almacenamiento.service', () => {
         no: await A.existe('${LLAVE.replace('.jpg', '.png')}') }));`);
       assert.deepEqual(r, { si: { tamanoBytes: 812345, tipoMime: 'image/jpeg' }, no: null });
       assert.ok(vistas.includes(`HEAD /distrigo-comprobantes/${LLAVE}`));
+    });
+    test('primerosBytes: GET con Range de los primeros n bytes; null si no existe', async () => {
+      const r = await llamar(`const b = await A.primerosBytes('${LLAVE}', 8);
+        process.stdout.write(JSON.stringify({ si: [...b], no: await A.primerosBytes('${LLAVE.replace('.jpg', '.png')}', 8) }));`);
+      assert.deepEqual(r, { si: [0xFF, 0xD8, 0xFF, 0xE0, 0x41, 0x41, 0x41, 0x41], no: null });
+      assert.equal(rangos.at(-2), 'bytes=0-7');
     });
     test('borrar: envia DELETE de esa llave', async () => {
       const r = await llamar(`await A.borrar('${LLAVE}'); process.stdout.write(JSON.stringify({ ok: true }));`);

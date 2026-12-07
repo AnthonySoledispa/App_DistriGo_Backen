@@ -145,10 +145,11 @@ Requieren BD con los scripts 00 a 06b y `TEST_ADMIN_*` en `.env` (los repartidor
 
 P6-34 (regresion de los modulos 1 a 5) es `npm test` completo.
 
-## Archivo del comprobante en Cloudflare R2 (en construccion)
+## Archivo del comprobante en Cloudflare R2
 
 Plan en `Planes/r2-comprobantes.md`. Fase R2-1 lista: configuracion, validaciones y servicio de almacenamiento. Fase R2-2:
-tabla `comprobantes_archivo` (script `06c`, ver "Base de datos"). Todavia sin endpoints. Dependencias: `@aws-sdk/client-s3` y `@aws-sdk/s3-request-presigner` (R2 habla el protocolo S3).
+tabla `comprobantes_archivo` (script `06c`, ver "Base de datos"). Fase R2-3: endpoints y vinculo al pago (abajo).
+Falta: panel (R2-4) y app (R2-5). Dependencias: `@aws-sdk/client-s3` y `@aws-sdk/s3-request-presigner` (R2 habla el protocolo S3).
 
 Variables de `.env` (ver `.env.example`): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (las 4 juntas
 o ninguna), `R2_COMPROBANTE_MAX_MB` (5 por defecto, 1 a 10) y `R2_ENDPOINT` (opcional; por defecto el de la cuenta).
@@ -157,9 +158,31 @@ o ninguna), `R2_COMPROBANTE_MAX_MB` (5 por defecto, 1 a 10) y `R2_ENDPOINT` (opc
 - Bucket privado. El backend firma URL de 5 minutos: de subida (PUT, con `Content-Type` y `Content-Length` firmados, JPG/PNG/PDF)
   y de lectura. Los bytes no pasan por el backend. Las URL firmadas no se escriben en los logs.
 
+Endpoints (las URL firmadas se responden con `Cache-Control: no-store`):
+
+| Metodo y ruta | Rol | Que hace |
+|---|---|---|
+| `POST /api/repartidor/entregas/:id/comprobante` | repartidor | `{tipo_mime, tamano_bytes}`. Solo SU entrega, despachada y confirmable hoy. 201 `{llave, url_subida, metodo: 'PUT', cabeceras, expira_en, tipo_mime, tamano_bytes}` |
+| `POST /api/pagos/comprobante` | admin | `{pedido_id, tipo_mime, tamano_bytes}`. Pedido a credito entregado. Misma respuesta |
+| `GET /api/pagos/:id/comprobante` | admin | `{url_lectura, tipo_mime, expira_en}` (5 min, inline); 404 `COMPROBANTE_NO_ENCONTRADO` si el pago no tiene archivo |
+
+- El cliente sube el archivo con `PUT url_subida` enviando las `cabeceras` tal cual; despues envia la `llave` en
+  `cobro.archivo` (confirmar entrega) o `archivo` (POST /pagos). Es opcional y solo con `metodo = 'transferencia'`
+  (el numero de comprobante sigue siendo obligatorio).
+- Antes de la transaccion se verifica: que la llave sea del mismo usuario y pedido, siga pendiente y tenga menos de 1 hora;
+  en R2, el **tamano real** igual al registrado y los **primeros bytes** (JPEG `FF D8 FF`, PNG `89 50 4E 47 0D 0A 1A 0A`,
+  PDF `%PDF`). Si el contenido no coincide, el objeto se **borra de R2** y del registro, y responde 400 en `cobro.archivo`;
+  la entrega o el abono no se registran. Si R2 no responde: 503 `ALMACENAMIENTO_NO_DISPONIBLE` y nada cambia.
+- Dentro de la transaccion se vincula al pago (409 `COMPROBANTE_YA_USADO` si otro pago lo tomo). Un pago anulado conserva
+  su archivo. Los pagos (detalle, listado y seccion cobro del pedido) traen `tiene_archivo`, nunca la URL.
+- `npm run limpiar:comprobantes` (con `--simular` solo cuenta): borra de R2 y de la BD los archivos pendientes de mas de 24 h.
+  Nunca toca los vinculados. Sin R2 configurado y con huerfanos, no borra nada y sale con codigo 1.
+- `npm run limpiar:e2e` borra los registros de `comprobantes_archivo` de pedidos E2E antes que sus pagos.
+
 | Archivo | Que prueba | Puerto |
 |---|---|---|
 | `tests/r2.unit.test.js` | Tipo, tamano y llave del archivo; variables `R2_*`; URL firmadas; HEAD/DELETE contra un R2 simulado | sin servidor ni BD |
+| `tests/r2.http.test.js` | Subida firmada, contenido real (tamano y firma) con borrado si no coincide, vinculo al confirmar y al abonar, lectura solo admin, R2 caido, huerfanos y limpieza E2E, con un R2 simulado (`R2_ENDPOINT`) | 3120 (con R2), 3121 (sin R2) |
 | `tests/r2.esquema.test.js` | Tabla `comprobantes_archivo`: llaves unicas, CHECK, FK RESTRICT, un archivo por pago (ROLLBACK al final). Requiere el 06c | sin servidor |
 
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
