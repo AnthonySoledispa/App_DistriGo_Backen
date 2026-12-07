@@ -3,13 +3,13 @@ const { ejecutar } = require('../config/db');
 const { patronLike } = require('../utils/sql');
 
 const SELECT_CLIENTE = `SELECT c.id, c.nombre, c.contacto, c.telefono, c.direccion, c.ruta_id,
-  r.nombre AS ruta_nombre, r.estado AS ruta_estado, c.limite_credito, c.estado,
+  r.nombre AS ruta_nombre, r.estado AS ruta_estado, c.limite_credito, c.plazo_credito_dias, c.estado,
   c.creado_por, c.creado_en, c.actualizado_en
   FROM clientes c LEFT JOIN rutas r ON r.id = c.ruta_id`;
 
 function mapear(f) {
   if (!f) return null;
-  return { ...f, limite_credito: Number(f.limite_credito) };
+  return { ...f, limite_credito: Number(f.limite_credito), plazo_credito_dias: Number(f.plazo_credito_dias) };
 }
 
 async function listar({ estado, buscar, ruta_id: rutaId, sin_ruta: sinRuta } = {}, conexion) {
@@ -46,17 +46,17 @@ async function buscarDuplicado(nombre, excluirId, conexion) {
   return filas[0] ?? null;
 }
 
-async function crear({ nombre, contacto, telefono, direccion, rutaId, limiteCredito, creadoPor }, conexion) {
+async function crear({ nombre, contacto, telefono, direccion, rutaId, limiteCredito, plazoCreditoDias, creadoPor }, conexion) {
   const r = await ejecutar(conexion,
-    `INSERT INTO clientes (nombre, contacto, telefono, direccion, ruta_id, limite_credito, creado_por)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [nombre, contacto, telefono, direccion, rutaId ?? null, limiteCredito, creadoPor ?? null]);
+    `INSERT INTO clientes (nombre, contacto, telefono, direccion, ruta_id, limite_credito, plazo_credito_dias, creado_por)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [nombre, contacto, telefono, direccion, rutaId ?? null, limiteCredito, plazoCreditoDias ?? 0, creadoPor ?? null]);
   return r.insertId;
 }
 
 async function actualizar(id, campos, conexion) {
   const sets = []; const params = [];
-  for (const campo of ['nombre', 'contacto', 'telefono', 'direccion', 'ruta_id', 'limite_credito']) {
+  for (const campo of ['nombre', 'contacto', 'telefono', 'direccion', 'ruta_id', 'limite_credito', 'plazo_credito_dias']) {
     if (campos[campo] !== undefined) { sets.push(`${campo} = ?`); params.push(campos[campo]); }
   }
   if (!sets.length) return;

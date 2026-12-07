@@ -134,7 +134,7 @@ describe('Modulo 6 (B4): saldo real y bloqueos', () => {
     await pagoDirecto(e, 30);
     const ficha = await clientes.adjuntarCredito(await Cliente.buscarPorId(t));
     assert.deepEqual(Object.keys(ficha), ['id', 'nombre', 'contacto', 'telefono', 'direccion', 'ruta_id', 'ruta_nombre', 'ruta_estado',
-      'limite_credito', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en']);
+      'limite_credito', 'plazo_credito_dias', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en']);
     assert.deepEqual([ficha.saldo_pendiente, ficha.credito_disponible, ficha.credito_excedido], [50, 50, false]);
   });
 

@@ -151,7 +151,7 @@ async function buscarEntrega(id, conexion) {
   const f = await ejecutar(conexion,
     `SELECT p.id AS pedido_id, p.estado, p.tipo_pago, p.total, p.despachado_en, p.entregado_en,
         ${REPARTIDOR_EFECTIVO} AS repartidor_id, rep.nombre AS repartidor_nombre, a.fecha AS fecha_entrega, ra.nombre AS ruta_nombre,
-        c.nombre AS cliente_nombre, c.contacto, c.telefono, c.direccion
+        c.nombre AS cliente_nombre, c.contacto, c.telefono, c.direccion, c.plazo_credito_dias
      FROM pedidos p
      JOIN asignaciones_ruta a ON a.id = p.asignacion_id
      JOIN rutas ra ON ra.id = a.ruta_id
