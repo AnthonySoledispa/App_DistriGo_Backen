@@ -31,6 +31,10 @@ function obtenerCliente() {
       forcePathStyle: true,
       credentials: { accessKeyId: env.r2.accessKeyId, secretAccessKey: env.r2.secretAccessKey },
       maxAttempts: 2,
+      // Sin esto el SDK agrega a la URL firmada x-amz-checksum-crc32 calculado sobre un cuerpo VACIO (al firmar no
+      // hay archivo) y el almacenamiento rechaza la subida real con 400 BadDigest. Solo checksums cuando se exigen.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     });
   }
   return cliente;

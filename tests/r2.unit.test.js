@@ -181,6 +181,19 @@ describe('almacenamiento.service', () => {
     assert.equal(ul.searchParams.get('X-Amz-Expires'), '300');
   });
 
+  test('R2-6: las URL firmadas no llevan checksum automatico (x-amz-checksum-*, calculado sobre un cuerpo vacio)', async () => {
+    // Con el valor por defecto del SDK la URL de subida traia x-amz-checksum-crc32 del cuerpo vacio y el almacenamiento
+    // (SeaweedFS en la prueba real) rechazaba el archivo con 400 BadDigest.
+    const r = await correr(`const A = require('./src/services/almacenamiento.service');
+      const s = await A.urlSubida('${LLAVE}', 'image/png', 2048);
+      const l = await A.urlLectura('${LLAVE}');
+      process.stdout.write(JSON.stringify({ s: s.url, l: l.url }));`, CON_R2);
+    for (const url of [r.s, r.l]) {
+      const claves = [...new URL(url).searchParams.keys()].map((k) => k.toLowerCase());
+      assert.deepEqual(claves.filter((k) => k.startsWith('x-amz-checksum') || k === 'x-amz-sdk-checksum-algorithm'), [], url);
+    }
+  });
+
   describe('existe / borrar contra un R2 simulado', () => {
     let servidor; let puerto; const vistas = [];
     let modo = 'normal'; const rangos = [];
