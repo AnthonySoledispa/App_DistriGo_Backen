@@ -8,3 +8,7 @@ coverage/
 .vscode/
 .DS_Store
 Thumbs.db
+# Claves de Firebase (deben vivir fuera del repositorio; esto es un seguro extra)
+secretos/
+*firebase-admin*.json
+*-firebase-adminsdk-*.json

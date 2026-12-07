@@ -220,6 +220,27 @@ Endpoints (las URL firmadas se responden con `Cache-Control: no-store`):
 | `tests/r2.http.test.js` | Subida firmada, contenido real (tamano y firma) con borrado si no coincide, vinculo al confirmar y al abonar, lectura solo admin, R2 caido, huerfanos y limpieza E2E, con un R2 simulado (`R2_ENDPOINT`) | 3120 (con R2), 3121 (sin R2) |
 | `tests/r2.esquema.test.js` | Tabla `comprobantes_archivo`: llaves unicas, CHECK, FK RESTRICT, un archivo por pago (ROLLBACK al final). Requiere el 06c | sin servidor |
 
+## Notificaciones push (Firebase Cloud Messaging) — plan Firebase, fase F-1
+
+Avisos al repartidor cuando se le despacha un pedido o se le asigna, reasigna o quita una ruta (los endpoints y los
+avisos llegan en F-3). Plan gratuito Spark, sin tarjeta. **Apagadas por defecto**: sin configurar, el backend funciona igual.
+
+| Variable | Uso |
+|---|---|
+| `FIREBASE_CREDENCIALES` | Ruta al JSON de la cuenta de servicio (relativa a esta carpeta o absoluta), p. ej. `../secretos/firebase-admin.json`. Vacia = apagadas |
+| `NOTIFICACIONES_REGISTRO` | Solo pruebas: en vez de enviar, escribe una linea JSON por aviso en ese archivo. Tiene prioridad sobre la anterior |
+
+- La clave **nunca** va dentro del repositorio: `.gitignore` excluye `secretos/`, `*firebase-admin*.json` y `*-firebase-adminsdk-*.json`.
+  Si la ruta no existe, no es JSON o no es una cuenta de servicio, el backend no arranca y dice cual es el problema sin mostrar la clave.
+- `src/services/notificaciones.service.js` arma los mensajes (numero de pedido, tienda, ruta y fecha; **nunca montos**),
+  agrupa los avisos del mismo dia con la etiqueta `ruta-<fecha>` y devuelve los tokens que FCM rechaza para borrarlos.
+  Nunca lanza: un fallo de envio solo queda en el log, que muestra solo los ultimos 6 caracteres de cada token.
+- Modo registro: un token que empieza con `token-invalido` se reporta como rechazado y uno con `falla-envio` simula un fallo.
+
+| Archivo | Que prueba | Puerto |
+|---|---|---|
+| `tests/notificaciones.unit.test.js` | Variables `FIREBASE_*` (apagado, valida, errores sin filtrar la clave, prioridad del registro), token, textos sin montos, fechas vigentes, forma del mensaje a FCM, envio en modo registro y fallos que no lanzan | sin servidor ni BD |
+
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
 
 Script `scripts/limpiar-datos-e2e.js`. En una sola transaccion borra, en este orden: `pagos` de los pedidos E2E, `movimientos_inventario` cuyo `referencia_id` sea un

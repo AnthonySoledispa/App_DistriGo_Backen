@@ -75,6 +75,39 @@ function configR2() {
   });
 }
 
+// Firebase Cloud Messaging (avisos push al repartidor, plan Firebase). FIREBASE_CREDENCIALES = ruta al JSON de la cuenta de
+// servicio, FUERA de los repositorios (p. ej. ../secretos/firebase-admin.json; relativa a la carpeta del backend).
+// - vacia -> avisos apagados, sin error (todo lo demas sigue igual);
+// - ruta inexistente o JSON invalido -> el servidor no arranca y dice que falta (nunca imprime el contenido).
+// NOTIFICACIONES_REGISTRO (solo pruebas): en vez de enviar a Firebase, escribe una linea JSON por aviso en ese archivo
+// (FCM no tiene emulador local). Si esta, tiene prioridad sobre FIREBASE_CREDENCIALES.
+function configFirebase() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const leer = (n) => (typeof process.env[n] === 'string' ? process.env[n].trim() : '');
+  const registro = leer('NOTIFICACIONES_REGISTRO');
+  if (registro) return Object.freeze({ configurado: true, modo: 'registro', archivo: path.resolve(__dirname, '../..', registro) });
+  const ruta = leer('FIREBASE_CREDENCIALES');
+  if (!ruta) return Object.freeze({ configurado: false, modo: 'apagado' });
+  const absoluta = path.resolve(__dirname, '../..', ruta);
+  let datos;
+  try {
+    datos = JSON.parse(fs.readFileSync(absoluta, 'utf8'));
+  } catch (e) {
+    const motivo = e && e.code === 'ENOENT' ? 'no existe el archivo' : 'no se pudo leer como JSON';
+    throw new Error(`Variable de entorno FIREBASE_CREDENCIALES invalida: ${motivo} (${absoluta}).`);
+  }
+  const faltan = ['project_id', 'client_email', 'private_key'].filter((k) => typeof datos?.[k] !== 'string' || datos[k].trim() === '');
+  if (datos?.type !== 'service_account' || faltan.length) {
+    throw new Error('FIREBASE_CREDENCIALES no es una clave de cuenta de servicio de Firebase'
+      + (faltan.length ? ` (faltan ${faltan.join(', ')})` : '') + '. Descarguela en Configuracion del proyecto -> Cuentas de servicio.');
+  }
+  return Object.freeze({
+    configurado: true, modo: 'firebase',
+    credenciales: Object.freeze({ projectId: datos.project_id, clientEmail: datos.client_email, privateKey: datos.private_key }),
+  });
+}
+
 module.exports = Object.freeze({
   puerto: entero('PUERTO', 3000, { min: 0, max: 65535 }),
   host: process.env.HOST || '0.0.0.0',
@@ -103,4 +136,5 @@ module.exports = Object.freeze({
   corsOrigenes: (process.env.CORS_ORIGENES || 'http://localhost:5173')
     .split(',').map((o) => o.trim()).filter(Boolean),
   r2: configR2(),
+  firebase: configFirebase(),
 });
