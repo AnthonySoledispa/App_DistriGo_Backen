@@ -158,8 +158,19 @@ async function stock(q) {
 async function cuentasPorCobrar(q) {
   const filtros = validar(V.filtrosCuentasReporte, q);
   const hoy = hoyNegocio();
-  const base = await cobros.cuentasPorCobrar({ ...filtros, orden: 'saldo' });
+  // cobros.cuentasPorCobrar no filtra por tienda: se filtra aqui y el resumen se recalcula con la misma regla.
+  const { cliente_id: clienteId, ...filtrosCobros } = filtros;
+  const base = await cobros.cuentasPorCobrar({ ...filtrosCobros, orden: 'saldo' });
+  if (clienteId) {
+    base.items = base.items.filter((c) => c.cliente_id === clienteId);
+    const sumarCent = (clave) => aDolares(base.items.reduce((s, i) => s + aCentavos(i[clave]), 0));
+    base.resumen = {
+      tiendas: base.items.filter((i) => aCentavos(i.saldo_pendiente) > 0).length,
+      total_por_cobrar: sumarCent('saldo_pendiente'), total_exigible: sumarCent('saldo_exigible'),
+    };
+  }
   const exigibles = await Reporte.pedidosExigibles(filtros);
+  const plazos = await Reporte.plazosDeTiendas(base.items.map((c) => c.cliente_id));
   const porTienda = new Map();
   for (const e of exigibles) {
     const v = clasificarVencimiento(diaDeEntrega(e), e.plazo_credito_dias, hoy);
@@ -178,7 +189,7 @@ async function cuentasPorCobrar(q) {
     const vencidoCent = tramos.de_1_a_15 + tramos.de_16_a_30 + tramos.mas_de_30;
     return {
       ...c,
-      plazo_credito_dias: pedidos.length ? pedidos[0].plazo_credito_dias : null,
+      plazo_credito_dias: plazos.get(c.cliente_id) ?? 0,
       saldo_vencido: aDolares(vencidoCent),
       dias_vencido_max: pedidos.reduce((m, p) => Math.max(m, p.dias_vencido), 0),
       antiguedad: Object.fromEntries(TRAMOS.map((t) => [t, aDolares(tramos[t])])),

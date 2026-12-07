@@ -327,6 +327,30 @@ describe('Modulo 7: /reportes', () => {
     assert.deepEqual(porRuta.items, []); // la tienda 3 ya esta en la ruta 1
   });
 
+  test('cuentas por cobrar por tienda (cliente_id) y plazo tomado de la tienda aunque solo deba por entregar', async () => {
+    // Filtro cliente_id: solo esa tienda, con el resumen recalculado para ella (sin depender del nombre).
+    const t3 = await ok(`/reportes/cuentas-por-cobrar?cliente_id=${ids.t3}`);
+    assert.deepEqual(t3.items.map((x) => x.cliente_id), [ids.t3]);
+    assert.deepEqual(t3.resumen, { tiendas: 1, total_por_cobrar: 100, total_exigible: 100, total_vencido: 60 });
+    assert.deepEqual(t3.antiguedad, { sin_plazo: 0, al_dia: 40, de_1_a_15: 10, de_16_a_30: 20, mas_de_30: 30 });
+    assert.equal(t3.items[0].plazo_credito_dias, 30);
+    assert.equal(t3.filtros.cliente_id, ids.t3);
+    // Tienda con plazo 20 que solo debe un pedido despachado (por entregar): el plazo sale de la tienda, no null.
+    const t4 = await nuevaTienda(ids.r1, 20);
+    await pedido(t4, { tipo: 'credito', estado: 'despachado', fecha: D, asig: null, total: 50, lineas: [[ids.p1, 20, 2.5]] });
+    const d4 = await ok(`/reportes/cuentas-por-cobrar?cliente_id=${t4}`);
+    assert.deepEqual(d4.items.map((x) => [x.cliente_id, x.saldo_por_entregar, x.saldo_exigible, x.plazo_credito_dias, x.pedidos.length]),
+      [[t4, 50, 0, 20, 0]]);
+    // Combinado con ruta_id: la tienda 3 ya no esta en la ruta 2 (la movio una prueba anterior), asi que no sale.
+    assert.deepEqual((await ok(`/reportes/cuentas-por-cobrar?cliente_id=${ids.t3}&ruta_id=${ids.r2}`)).items, []);
+    // cliente_id invalido -> 400 por campo; tambien en el PDF.
+    for (const ruta of ['/reportes/cuentas-por-cobrar', '/reportes/cuentas-por-cobrar/pdf']) {
+      const r = await api('GET', `${ruta}?cliente_id=0`);
+      assert.equal(r.estado, 400, ruta);
+      assert.deepEqual(r.json.errores.map((e) => e.campo), ['cliente_id']);
+    }
+  });
+
   test('plazo de credito en tiendas: crear, editar y ficha (0 a 90); nota de entrega con "Pagar hasta"', async () => {
     const cuerpo = { nombre: unico('Nueva'), contacto: 'Luis', telefono: '0987654321', direccion: 'Av. Principal 123', limite_credito: 50 };
     const sin = await api('POST', '/clientes', { cuerpo });

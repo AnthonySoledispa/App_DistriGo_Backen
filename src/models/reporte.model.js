@@ -136,12 +136,21 @@ async function resumenInicio({ inicio, fin }, conexion) {
 
 /**
  * Pedidos a credito ENTREGADOS con saldo > 0 (deuda exigible) con su plazo, para calcular el vencimiento (D7-7 B).
- * Misma formula de saldo que cobros (total - pagos validos, nunca negativo). filtros: ruta_id (de la tienda), buscar.
+ * Misma formula de saldo que cobros (total - pagos validos, nunca negativo). filtros: ruta_id (de la tienda), cliente_id, buscar.
  * Devuelve las referencias de fecha tal como estan (el servicio elige el dia de entrega, igual que cobros.diaEntrega).
  */
+/** Plazo de credito de cada tienda (D7-7 B): Map cliente_id -> plazo_credito_dias. Es de la tienda, no del pedido. */
+async function plazosDeTiendas(ids, conexion) {
+  if (!ids.length) return new Map();
+  const marcas = ids.map(() => '?').join(', ');
+  const filas = await ejecutar(conexion, `SELECT id, plazo_credito_dias FROM clientes WHERE id IN (${marcas})`, ids);
+  return new Map(filas.map((x) => [x.id, Number(x.plazo_credito_dias)]));
+}
+
 async function pedidosExigibles(filtros = {}, conexion) {
   const cond = ["p.tipo_pago = 'credito'", "p.estado = 'entregado'", 'p.total - COALESCE(pg.pagado, 0) > 0']; const params = [];
   if (filtros.ruta_id) { cond.push('c.ruta_id = ?'); params.push(filtros.ruta_id); }
+  if (filtros.cliente_id) { cond.push('p.cliente_id = ?'); params.push(filtros.cliente_id); }
   if (filtros.buscar) { cond.push('c.nombre LIKE ?'); params.push(patronLike(filtros.buscar)); }
   const filas = await ejecutar(conexion,
     `SELECT p.id AS pedido_id, p.cliente_id, c.plazo_credito_dias, p.fecha_pedido, p.entregado_en,
@@ -159,5 +168,5 @@ async function pedidosExigibles(filtros = {}, conexion) {
 }
 
 module.exports = {
-  ventasPorTienda, ventasPorRuta, ventasPorProducto, masVendidos, proximosLotes, resumenInicio, pedidosExigibles,
+  plazosDeTiendas, ventasPorTienda, ventasPorRuta, ventasPorProducto, masVendidos, proximosLotes, resumenInicio, pedidosExigibles,
 };

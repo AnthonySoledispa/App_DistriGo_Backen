@@ -89,6 +89,7 @@ function filtrosStock(q) {
 function filtrosCuentasReporte(q) {
   const errores = []; const f = {};
   I.filtroId(q.ruta_id, 'ruta_id', errores, f);
+  I.filtroId(q.cliente_id, 'cliente_id', errores, f);
   I.filtroBuscar(q.buscar, errores, f);
   return { filtros: f, errores };
 }
