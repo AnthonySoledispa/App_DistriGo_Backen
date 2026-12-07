@@ -145,11 +145,12 @@ Requieren BD con los scripts 00 a 06b y `TEST_ADMIN_*` en `.env` (los repartidor
 
 P6-34 (regresion de los modulos 1 a 5) es `npm test` completo.
 
-## Archivo del comprobante en Cloudflare R2
+## Archivo del comprobante (Cloudflare R2 o almacenamiento local S3)
 
-Plan en `Planes/r2-comprobantes.md`. Fase R2-1 lista: configuracion, validaciones y servicio de almacenamiento. Fase R2-2:
-tabla `comprobantes_archivo` (script `06c`, ver "Base de datos"). Fase R2-3: endpoints y vinculo al pago (abajo).
-Falta: panel (R2-4) y app (R2-5). Dependencias: `@aws-sdk/client-s3` y `@aws-sdk/s3-request-presigner` (R2 habla el protocolo S3).
+Plan en `Planes/r2-comprobantes.md` (fases R2-1 a R2-6 hechas): backend, tabla `comprobantes_archivo` (script `06c`, ver
+"Base de datos"), panel (abono con archivo y "Ver comprobante") y app (foto al confirmar). Dependencias: `@aws-sdk/client-s3`
+y `@aws-sdk/s3-request-presigner`. Funciona con cualquier almacenamiento que hable el protocolo S3: Cloudflare R2 en
+produccion o **SeaweedFS en la PC** para desarrollo (ver "Almacenamiento local sin Cloudflare").
 
 Variables de `.env` (ver `.env.example`): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (las 4 juntas
 o ninguna), `R2_COMPROBANTE_MAX_MB` (5 por defecto, 1 a 10) y `R2_ENDPOINT` (opcional; por defecto el de la cuenta).
@@ -157,6 +158,40 @@ o ninguna), `R2_COMPROBANTE_MAX_MB` (5 por defecto, 1 a 10) y `R2_ENDPOINT` (opc
 - A medias o con un valor invalido, el servidor no arranca y dice que variable falta (nunca imprime los valores).
 - Bucket privado. El backend firma URL de 5 minutos: de subida (PUT, con `Content-Type` y `Content-Length` firmados, JPG/PNG/PDF)
   y de lectura. Los bytes no pasan por el backend. Las URL firmadas no se escriben en los logs.
+- El cliente S3 usa `requestChecksumCalculation: 'WHEN_REQUIRED'`: con el valor por defecto del SDK la URL de subida llevaba
+  `x-amz-checksum-crc32` de un cuerpo vacio y el almacenamiento rechazaba el archivo con 400 `BadDigest` (lo encontro la prueba
+  real de R2-6; el R2 simulado de las pruebas no revisa checksums). `tests/r2.unit.test.js` lo comprueba.
+
+### Almacenamiento local sin Cloudflare (SeaweedFS)
+
+Cloudflare pide registrar un medio de pago para activar R2, aunque se use el plan gratuito. Para desarrollo y demos se usa
+**SeaweedFS 4.54** (Apache 2.0, gratuito, sin cuenta), que habla S3 en `http://127.0.0.1:8333`. Esta en
+`Proyecto_DistriGO/SeaweedFS/` (fuera de los repositorios): `bin/weed.exe` (zip oficial `windows_amd64.zip` de
+github.com/seaweedfs/seaweedfs/releases, MD5 verificado), `iniciar-seaweedfs.ps1` y `datos/` (archivos y configuracion).
+MinIO ya no publica binarios de su edicion gratuita (solo codigo fuente desde 2025), por eso no se usa.
+
+1. En el `.env` del backend (valores inventados por usted; nunca en git ni en el chat):
+   ```
+   R2_ACCOUNT_ID=00000000000000000000000000000000
+   R2_ACCESS_KEY_ID=<usuario>
+   R2_SECRET_ACCESS_KEY=<contrasena de 16 o mas caracteres>
+   R2_BUCKET=distrigo-comprobantes
+   R2_ENDPOINT=http://127.0.0.1:8333
+   ```
+   `R2_ACCOUNT_ID` no se usa con SeaweedFS, pero debe tener 32 caracteres hexadecimales.
+2. Arranque SeaweedFS (deje la terminal abierta; Ctrl+C lo detiene):
+   `powershell -ExecutionPolicy Bypass -File ..\SeaweedFS\iniciar-seaweedfs.ps1`.
+   El script lee las 3 claves del `.env` sin mostrarlas, arma `datos\s3.json`, escucha solo en 127.0.0.1 y permite CORS
+   para el panel (5173) y la app web (5175).
+3. Solo la primera vez, cree el bucket (con SeaweedFS corriendo), desde esta carpeta:
+   ```
+   node -e "const e=require('./src/config/env').r2;const {S3Client,CreateBucketCommand}=require('@aws-sdk/client-s3');new S3Client({region:'auto',endpoint:e.endpoint,forcePathStyle:true,credentials:{accessKeyId:e.accessKeyId,secretAccessKey:e.secretAccessKey}}).send(new CreateBucketCommand({Bucket:e.bucket})).then(()=>console.log('bucket creado'),x=>console.log(x.name))"
+   ```
+4. Reinicie el backend. Si SeaweedFS no esta corriendo, adjuntar un archivo responde 503 `ALMACENAMIENTO_NO_DISPONIBLE`
+   (lo demas funciona igual). Para la app en el telefono por USB agregue `adb reverse tcp:8333 tcp:8333`.
+
+Para pasar a Cloudflare R2 mas adelante: cree el bucket privado, un token **Object Read & Write** solo para ese bucket y la
+regla CORS (`Planes/r2-comprobantes.md`, seccion 6), ponga sus valores en las 4 variables y deje `R2_ENDPOINT` vacio.
 
 Endpoints (las URL firmadas se responden con `Cache-Control: no-store`):
 
