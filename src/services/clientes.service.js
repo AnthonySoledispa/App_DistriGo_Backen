@@ -1,6 +1,7 @@
 'use strict';
 // Servicio de clientes: unica fuente de la formula de saldo y credito (D2) y contrato de credito
-// para el Modulo 4 (RB-02, CA-04). Los Modulos 4 y 6 sustituyen SOLO el cuerpo de saldosPendientes.
+// para el Modulo 4 (RB-02, CA-04). El Modulo 6 cambio SOLO la consulta del saldo (Pedido.saldosCredito):
+// el contrato, las claves y calcularCredito siguen iguales.
 const HttpError = require('../utils/HttpError');
 const { calcularCredito, aCentavos } = require('../utils/credito');
 const Cliente = require('../models/cliente.model');
@@ -8,7 +9,8 @@ const Pedido = require('../models/pedido.model');
 
 /**
  * Saldo pendiente por cliente: Map<id, number>. Una sola consulta para todos los ids.
- * Saldo = suma de pedidos a credito no cancelados. El Modulo 6 resta aqui los pagos aplicados.
+ * Saldo (RF-41) = credito no cancelado (pendiente, despachado y entregado) - pagos validos (M6).
+ * Cada pago valido baja el saldo y sube el credito disponible; una anulacion lo vuelve a subir.
  */
 async function saldosPendientes(conexion, clienteIds) {
   const mapa = new Map();
@@ -53,6 +55,10 @@ async function obtenerEstadoCredito(conexion, clienteId, { bloquear = false } = 
  * RB-02: valida que un pedido a credito de `monto` quepa en el credito disponible. Devuelve el estado de credito.
  * El Modulo 4 debe llamarla dentro de conTransaccion y antes de insertar el pedido: con conexion bloquea
  * la fila del cliente (FOR UPDATE) y serializa pedidos simultaneos de la misma tienda.
+ * El saldo usado es el TOTAL comprometido (incluye pedidos a credito pendientes y despachados) menos los pagos validos.
+ * Abonos simultaneos (M6): no bloquean el cliente; el saldo se lee DESPUES de bloquearlo, con lectura consistente
+ * (READ COMMITTED), asi que ve todo abono ya confirmado. Un abono que se confirma despues solo baja el saldo:
+ * la decision tomada con el saldo anterior es igual o mas estricta y RB-02 nunca se viola.
  */
 async function validarCreditoParaPedido(conexion, clienteId, monto) {
   if (typeof monto !== 'number' || !Number.isFinite(monto) || monto <= 0) {

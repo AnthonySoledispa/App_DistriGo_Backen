@@ -161,6 +161,8 @@ describe('Modulo 2: productos e inventario', () => {
       await bd.query(`DELETE m FROM movimientos_inventario m JOIN productos p ON p.id = m.producto_id WHERE p.nombre LIKE ?`, [`${MARCA}%`]);
       await bd.query(`DELETE l FROM lotes l JOIN productos p ON p.id = l.producto_id WHERE p.nombre LIKE ?`, [`${MARCA}%`]);
       // Pedido y tienda minimos de P2-37 (referencia real de los movimientos), despues de borrar los movimientos.
+      // M6: pagos antes que los pedidos (FK RESTRICT de pagos.pedido_id).
+      await bd.query('DELETE FROM pagos WHERE pedido_id IN (SELECT id FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?))', [`${MARCA}%`]);
       await bd.query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [`${MARCA}%`]);
       await bd.query('DELETE FROM clientes WHERE nombre LIKE ?', [`${MARCA}%`]);
       await bd.query('DELETE FROM productos WHERE nombre LIKE ?', [`${MARCA}%`]);

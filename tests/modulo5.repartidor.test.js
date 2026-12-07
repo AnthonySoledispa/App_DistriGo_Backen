@@ -103,7 +103,17 @@ async function despachado({ rep = repartidorId, fecha = hoy(), rutaNombre, clien
 }
 const pedidoBD = async (id) => (await query('SELECT estado, entregado_en, asignacion_id FROM pedidos WHERE id = ?', [id]))[0];
 const historial = (id) => query('SELECT * FROM pedido_estados WHERE pedido_id = ? ORDER BY id', [id]);
-const confirmar = (id, { token = tokenRepartidor, cuerpo } = {}) => api('PATCH', `/repartidor/entregas/${id}/confirmar`, { token, cuerpo });
+// M6 (D2): un pedido al contado se confirma enviando su cobro por el total.
+// El ayudante lo agrega si la prueba no manda uno; con sinCobro: true se prueba la confirmacion SIN cobro.
+async function confirmar(id, { token = tokenRepartidor, cuerpo, sinCobro = false } = {}) {
+  let c = cuerpo;
+  if (!sinCobro && (c === undefined || (c !== null && typeof c === 'object' && !('cobro' in c)))) {
+    const p = (await query('SELECT tipo_pago, total FROM pedidos WHERE id = ?', [id]))[0];
+    if (p && p.tipo_pago === 'contado') c = { ...(c || {}), cobro: { monto: Number(p.total) } };
+  }
+  return api('PATCH', `/repartidor/entregas/${id}/confirmar`, { token, cuerpo: c });
+}
+const pagosContado = async (id) => Number((await query("SELECT COUNT(*) AS n FROM pagos WHERE pedido_id = ? AND tipo = 'contado' AND estado = 'valido'", [id]))[0].n);
 
 describe('Modulo 5 B7: entregas del repartidor', () => {
   before(async () => {
@@ -130,6 +140,8 @@ describe('Modulo 5 B7: entregas del repartidor', () => {
       const prod = '(SELECT id FROM productos WHERE nombre LIKE ?)';
       await query(`DELETE FROM movimientos_inventario WHERE (referencia_tipo = 'pedido' AND referencia_id IN ${ped}) OR producto_id IN ${prod}`, [marca, marca]);
       await query(`DELETE FROM lotes WHERE producto_id IN ${prod}`, [marca]);
+      // M6: pagos antes que los pedidos (FK RESTRICT de pagos.pedido_id).
+      await query(`DELETE FROM pagos WHERE pedido_id IN ${ped}`, [marca]);
       await query(`DELETE FROM pedido_estados WHERE pedido_id IN ${ped}`, [marca]);
       await query(`DELETE FROM pedido_detalle WHERE pedido_id IN ${ped}`, [marca]);
       await query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [marca]);
@@ -268,8 +280,16 @@ describe('Modulo 5 B7: entregas del repartidor', () => {
     assert.equal(a.json.data.estado, 'entregado');
     assert.ok(a.json.data.despacho.entregado_en);
     assert.equal(a.json.data.historial[a.json.data.historial.length - 1].usuario_nombre.length > 0, true);
-    // Cuerpo vacio tambien es valido.
+    // M6: el pedido al contado quedo con exactamente un pago de contado por el total.
+    assert.equal(await pagosContado(id), 1);
+    assert.equal(a.json.data.cobro.pagado, a.json.data.total);
+    // M6: al contado y SIN cobro -> 400 en "cobro" y el pedido sigue despachado (antes del M6 el cuerpo vacio valia).
     const otro = await despachado();
+    const sin = await confirmar(otro.id, { sinCobro: true });
+    assert.equal(sin.estado, 400, sin.texto);
+    assert.deepEqual(sin.json.errores.map((e) => e.campo), ['cobro']);
+    assert.equal((await pedidoBD(otro.id)).estado, 'despachado');
+    // Sin observacion (solo el cobro) sigue siendo valido.
     const r2 = await confirmar(otro.id);
     assert.equal(r2.estado, 200, r2.texto);
     const h2 = await historial(otro.id);
@@ -305,6 +325,9 @@ describe('Modulo 5 B7: entregas del repartidor', () => {
     assert.equal(rs.find((x) => x.estado === 409).json.codigo, 'ENTREGA_NO_CONFIRMABLE');
     assert.equal((await historial(b.id)).filter((h) => h.estado_nuevo === 'entregado').length, 1);
     assert.equal((await pedidoBD(b.id)).estado, 'entregado');
+    // M6: una sola confirmacion = un solo pago de contado (secuencial y simultaneo).
+    assert.equal(await pagosContado(a.id), 1);
+    assert.equal(await pagosContado(b.id), 1);
   });
 
   test('P5-27 asignacion de manana despachada: no aparece en ruta-hoy y confirmar -> 409 ENTREGA_FUTURA', async () => {
@@ -491,14 +514,16 @@ describe('Modulo 5 B7: entregas del repartidor', () => {
       const F = Date.parse('2026-12-03T03:30:00Z'); const R = Date;
       global.Date = class extends R { constructor(...a) { super(...(a.length ? a : [F])); } static now() { return F; } };
       const { rutaDeHoy, entregaDeRepartidor, confirmarEntrega } = require('./src/services/despachos.service');
+      const { query } = require('./src/config/db');
+      const cobro = async (id) => ({ monto: Number((await query('SELECT total FROM pedidos WHERE id = ?', [id]))[0].total) }); // M6: contado
       const [rep, ok, fut] = process.argv.slice(1).map(Number);
       (async () => {
         const salida = {};
         const antes = await rutaDeHoy(rep);
         salida.fecha = antes.fecha; salida.ids = antes.entregas.map((e) => e.pedido_id);
         salida.confirmableFut = (await entregaDeRepartidor(rep, fut)).confirmable;
-        try { await confirmarEntrega(rep, fut); salida.fut = 'CONFIRMADA'; } catch (e) { salida.fut = e.codigo || e.message; }
-        const c = await confirmarEntrega(rep, ok);
+        try { await confirmarEntrega(rep, fut, null, await cobro(fut)); salida.fut = 'CONFIRMADA'; } catch (e) { salida.fut = e.codigo || e.message; }
+        const c = await confirmarEntrega(rep, ok, null, await cobro(ok));
         salida.ok = c.cabecera.estado;
         const despues = await rutaDeHoy(rep);
         salida.idsDespues = despues.entregas.map((e) => e.pedido_id);

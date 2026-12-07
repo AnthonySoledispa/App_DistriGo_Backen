@@ -27,6 +27,7 @@ const PATRON_SUITE = `T%-${ETIQUETA} %`;
 async function limpiarDatos(patron) {
   const ped = '(SELECT id FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?))';
   const pasos = [
+    [`DELETE FROM pagos WHERE pedido_id IN ${ped}`, [patron]], // M6: FK RESTRICT de pagos.pedido_id
     [`DELETE FROM movimientos_inventario WHERE referencia_id IN ${ped}`, [patron]],
     [`DELETE FROM pedido_estados WHERE pedido_id IN ${ped}`, [patron]],
     [`DELETE FROM pedido_detalle WHERE pedido_id IN ${ped}`, [patron]],

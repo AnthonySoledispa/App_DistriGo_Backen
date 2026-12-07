@@ -20,13 +20,18 @@ function validarFechaISO(texto) {
   return { valor: texto };
 }
 
-/** Fecha de hoy en la zona horaria del negocio, 'YYYY-MM-DD'. */
-function hoyNegocio() {
+/** Dia 'YYYY-MM-DD' de un instante (Date) en la zona horaria del negocio. */
+function fechaNegocio(instante) {
   const partes = new Intl.DateTimeFormat('en-CA', {
     timeZone: env.zonaHorariaNegocio, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date());
+  }).formatToParts(instante);
   const get = (t) => partes.find((p) => p.type === t).value;
   return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+/** Fecha de hoy en la zona horaria del negocio, 'YYYY-MM-DD'. */
+function hoyNegocio() {
+  return fechaNegocio(new Date());
 }
 
 /** Suma n dias (puede ser negativo) a una fecha ISO. */
@@ -51,4 +56,4 @@ function diaSemana(iso) {
   return NOMBRES_DIA[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()];
 }
 
-module.exports = { esFechaISO, validarFechaISO, hoyNegocio, sumarDias, diasEntre, diaSemana };
+module.exports = { esFechaISO, validarFechaISO, fechaNegocio, hoyNegocio, sumarDias, diasEntre, diaSemana };

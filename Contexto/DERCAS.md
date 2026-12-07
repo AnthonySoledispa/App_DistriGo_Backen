@@ -1,4 +1,4 @@
-# DERCAS: sistema de gestión de inventario, pedidos y distribución de productos para tiendas, con panel web, aplicación móvil y agentes de IA
+# DERCAS: sistema de gestión de inventario, pedidos y distribución de productos para tiendas, con panel web y aplicación móvil
 
 > Especificaciones, requerimientos y criterios de aceptación de software.
 > Versión en Markdown del documento `DERCAS_Sistema_Distribucion.docx`, para leerlo en VS Code, GitHub y asistentes de IA.
@@ -15,6 +15,7 @@
 |-------------|------------|---------------------------------------------------------------------------------------------------------------------------------|-------------------|
 | 1.0         | 05/11/2026 | Versión inicial DERCAS del sistema de gestión de inventario, pedidos y distribución con agentes de IA.                          | Anthony Soledispa |
 | 1.1         | 22/11/2026 | Se incorpora el panel web de administración (AdminWeb): el administrador usa el panel web y el repartidor la app móvil Flutter. | Anthony Soledispa |
+| 1.2         | 04/12/2026 | Se retira del alcance el Módulo 8 (agentes de IA). Quedan retirados RF-51 a RF-61, RNF-09, RB-07 a RB-10, CA-09 a CA-12 y TP-07 a TP-10; los demás identificadores no cambian. | Anthony Soledispa |
 
 ## Contenido
 
@@ -28,16 +29,15 @@
 8. Requerimientos no funcionales
 9. Reglas de negocio y restricciones
 10. Flujo general del proceso
-11. Agentes de IA y modelo de lenguaje
-12. Tecnologías y herramientas
-13. Criterios de aceptación
-14. Datos, integraciones y seguridad
-15. Pruebas y validación
-16. Riesgos y mitigaciones
-17. Plan de trabajo por fases
-18. Entregables
-19. Aprobación del documento
-20. Glosario y referencias
+11. Tecnologías y herramientas
+12. Criterios de aceptación
+13. Datos, integraciones y seguridad
+14. Pruebas y validación
+15. Riesgos y mitigaciones
+16. Plan de trabajo por fases
+17. Entregables
+18. Aprobación del documento
+19. Glosario y referencias
 
 # 1. Introducción
 
@@ -45,9 +45,9 @@ DERCAS significa Documento de Especificaciones, Requerimientos y Criterios de Ac
 
 Aquí se aplica la metodología DERCAS al proyecto **sistema de gestión de inventario, pedidos y distribución de productos para tiendas**. El sistema sirve para cualquier tipo de producto de consumo (helados, bebidas, snacks, abarrotes, etc.). El caso de ejemplo para las pruebas y demostraciones es un distribuidor de helados.
 
-**Aclaración importante:** el proyecto tiene tres partes, cada una en su propio repositorio: **Backend** (API REST en Node.js con MySQL y módulo de agentes de IA), **Frontend** (aplicación móvil en Flutter para el repartidor) y **AdminWeb** (panel web para el administrador).
+**Aclaración importante:** el proyecto tiene tres partes, cada una en su propio repositorio: **Backend** (API REST en Node.js con MySQL), **Frontend** (aplicación móvil en Flutter para el repartidor) y **AdminWeb** (panel web para el administrador).
 
-Es una propuesta inicial. El proveedor del modelo de IA, el presupuesto y los detalles finales del alcance deben confirmarse antes de iniciar el desarrollo.
+Es una propuesta inicial. El presupuesto y los detalles finales del alcance deben confirmarse antes de iniciar el desarrollo.
 
 # 2. Descripción del problema y propuesta de solución
 
@@ -57,11 +57,11 @@ Los distribuidores que abastecen a tiendas de barrio suelen llevar pedidos, entr
 
 ## 2.2. Situación deseable
 
-Contar con un sistema que centralice la información: cuánto producto hay en bodega, qué pidió cada tienda, qué se entregó, cuánto se cobró y cuánto se debe. Además, que ayude al administrador a decidir qué reponer, a quién cobrar y cómo ordenar las entregas.
+Contar con un sistema que centralice la información: cuánto producto hay en bodega, qué pidió cada tienda, qué se entregó, cuánto se cobró y cuánto se debe, con reportes que ayuden al administrador a decidir qué reponer, a quién cobrar y cómo ordenar las entregas.
 
 ## 2.3. Propuesta de solución
 
-Desarrollar un sistema con tres partes: un **panel web (AdminWeb)** para el administrador, una **aplicación móvil en Flutter** para el repartidor y un **backend** propio con arquitectura cliente-servidor de tres capas (presentación, lógica de negocio y datos). Se agrega un **módulo de agentes de IA** que analiza los datos del negocio y **propone** acciones (reposición, cobranza, rutas). Ninguna propuesta se aplica sin la aprobación del administrador.
+Desarrollar un sistema con tres partes: un **panel web (AdminWeb)** para el administrador, una **aplicación móvil en Flutter** para el repartidor y un **backend** propio con arquitectura cliente-servidor de tres capas (presentación, lógica de negocio y datos).
 
 Para que el sistema sirva a cualquier producto, se aplican tres decisiones de diseño:
 
@@ -73,7 +73,7 @@ Para que el sistema sirva a cualquier producto, se aplican tres decisiones de di
 
 ## 3.1. Objetivo general
 
-Desarrollar un sistema (panel web, aplicación móvil y backend) que permita gestionar el inventario, los pedidos, las rutas de reparto y los cobros de un distribuidor de productos a tiendas, incorporando agentes de IA de apoyo a la decisión bajo supervisión humana.
+Desarrollar un sistema (panel web, aplicación móvil y backend) que permita gestionar el inventario, los pedidos, las rutas de reparto y los cobros de un distribuidor de productos a tiendas, con reportes que apoyen la toma de decisiones.
 
 ## 3.2. Objetivos específicos
 
@@ -82,7 +82,6 @@ Desarrollar un sistema (panel web, aplicación móvil y backend) que permita ges
 - Organizar las rutas de reparto por día y permitir al repartidor confirmar entregas y registrar cobros.
 - Llevar el control de cobros: contado, crédito, abonos y saldos pendientes.
 - Generar reportes de ventas, stock y cuentas por cobrar.
-- Incorporar agentes de IA que propongan acciones, con validación y aprobación humana, controlando el consumo de tokens.
 
 ## 3.3. Alcance incluido
 
@@ -95,7 +94,6 @@ Desarrollar un sistema (panel web, aplicación móvil y backend) que permita ges
 - Control de cobros: contado, crédito, abonos y saldos pendientes.
 - Organización de rutas de reparto por día.
 - Reportes de ventas, stock y cuentas por cobrar.
-- Módulo de agentes de IA con aprobación humana.
 
 ## 3.4. Fuera del alcance inicial
 
@@ -104,21 +102,15 @@ Desarrollar un sistema (panel web, aplicación móvil y backend) que permita ges
 - Pagos en línea con tarjeta.
 - GPS y seguimiento en tiempo real.
 - Gestión de producción o compras a la fábrica.
-- Agentes autónomos con permisos ilimitados o que ejecuten cambios sin aprobación.
-- Entrenamiento de un modelo de IA propio.
+- Agentes de IA o integración con modelos de lenguaje (retirado en la versión 1.2).
 
 # 4. Participantes y actores
 
 | **Actor**                                  | **Descripción**                                                                    | **Responsabilidades**                                                                                                                             |
 |--------------------------------------------|------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Administrador** (también revisor humano) | Dueño o encargado del negocio de distribución. Usa el panel web (AdminWeb).        | Configura el sistema, gestiona usuarios, productos, tiendas, pedidos, rutas y reportes. Aprueba, corrige o rechaza las propuestas de los agentes. |
+| **Administrador**                          | Dueño o encargado del negocio de distribución. Usa el panel web (AdminWeb).        | Configura el sistema, gestiona usuarios, productos, tiendas, pedidos, rutas, cobros y reportes.                                                   |
 | **Repartidor**                             | Persona que entrega los pedidos en las tiendas. Usa la aplicación móvil (Flutter). | Consulta su ruta del día, confirma entregas y registra cobros.                                                                                    |
 | **Tienda cliente**                         | Negocio que compra al distribuidor. Actor externo: no usa el sistema.              | Hace pedidos al administrador y paga al contado, a crédito o con abonos.                                                                          |
-| **Agente coordinador**                     | Componente que administra el flujo de los agentes.                                 | Dividir la tarea, controlar estados y reintentos, y reunir resultados.                                                                            |
-| **Agente investigador**                    | Componente que recopila datos del sistema.                                         | Consultar stock, ventas, saldos y caducidades en modo solo lectura.                                                                               |
-| **Agente analista**                        | Componente que examina los datos.                                                  | Detectar patrones, riesgos e inconsistencias.                                                                                                     |
-| **Agente generador de propuesta**          | Componente que redacta la propuesta.                                               | Preparar la lista de reposición, el mensaje de cobranza o la ruta sugerida.                                                                       |
-| **Agente validador**                       | Componente que revisa la propuesta.                                                | Comprobar reglas de negocio (stock, crédito) y criterios de aceptación.                                                                           |
 
 # 5. Descripción general de la solución
 
@@ -128,9 +120,8 @@ Desarrollar un sistema (panel web, aplicación móvil y backend) que permita ges
 |----------------------------------------|-------------------------------------------------------------------------------------------------------------------|----------------------------------------|
 | **Presentación: panel web (AdminWeb)** | Interfaz web del administrador, usada desde el navegador de una computadora.                                      | HTML, CSS y JavaScript (por confirmar) |
 | **Presentación: app móvil**            | Aplicación del repartidor, usada desde el celular.                                                                | Flutter (Dart)                         |
-| **Lógica de negocio (backend)**        | API REST con patrón MVC. Valida stock y crédito, calcula totales, maneja seguridad, roles y el módulo de agentes. | Node.js con Express                    |
+| **Lógica de negocio (backend)**        | API REST con patrón MVC. Valida stock y crédito, calcula totales y maneja seguridad y roles.                       | Node.js con Express                    |
 | **Datos**                              | Base de datos relacional con las tablas del sistema.                                                              | MySQL                                  |
-| **Servicio externo de IA**             | Modelo de lenguaje que usan los agentes, llamado solo desde el backend.                                           | API de Claude (Claude Haiku 5.5)       |
 
 ## 5.2. Esquema general
 
@@ -138,13 +129,11 @@ Desarrollar un sistema (panel web, aplicación móvil y backend) que permita ges
 
 **Repartidor → Login → App móvil (Flutter) → API REST (backend) → Base de datos MySQL**
 
-**Módulo de agentes (en el backend) → API del modelo de IA → Validador → Aprobación del administrador**
-
-Ni el panel web ni la app móvil hablan directamente con la base de datos ni con el modelo de IA: todo pasa por el backend. Así se protegen las claves y se aplican los permisos.
+Ni el panel web ni la app móvil hablan directamente con la base de datos: todo pasa por el backend. Así se protegen las claves y se aplican los permisos.
 
 # 6. Módulos y tareas de desarrollo
 
-El sistema se divide en ocho módulos. Para cada uno se indican las tareas de desarrollo. Las pantallas del administrador se construyen en el panel web (AdminWeb) y las del repartidor en la app móvil (Flutter). Ambas se conectan con la misma API del backend.
+El sistema se divide en siete módulos. Para cada uno se indican las tareas de desarrollo. Las pantallas del administrador se construyen en el panel web (AdminWeb) y las del repartidor en la app móvil (Flutter). Ambas se conectan con la misma API del backend.
 
 ### Módulo 1. Autenticación y usuarios
 
@@ -227,19 +216,6 @@ El sistema se divide en ocho módulos. Para cada uno se indican las tareas de de
 - Programar los endpoints de reportes con filtro por fechas.
 - Crear el panel de inicio del administrador.
 - Exportar reportes a PDF.
-
-### Módulo 8. Agentes de IA
-
-**Funcionalidades:** Solicitudes a agentes, ejecución coordinada, validación y aprobación humana.
-
-**Tareas:**
-
-- Crear las tablas solicitudes de agente y resultados de agente.
-- Programar el coordinador (flujo secuencial con límite de reintentos).
-- Programar las consultas de solo lectura del agente investigador.
-- Escribir los prompts del analista y del generador, y la conexión con la API del modelo.
-- Programar el validador con reglas de negocio en código.
-- Registrar estados, errores y consumo de tokens de cada solicitud.
 - Diseñar la pantalla de solicitud, resultado y aprobación.
 
 # 7. Requerimientos funcionales
@@ -331,50 +307,35 @@ Cada requerimiento describe algo que el sistema debe hacer y se puede comprobar 
 | RF-49  | El panel web deberá permitir exportar los reportes a PDF.                                                                            | Media         |
 | RF-50  | El panel de inicio del administrador deberá mostrar ventas del día, pedidos pendientes, productos con stock bajo y total por cobrar. | Media         |
 
-### Módulo 8. Agentes de IA
-
-| **ID** | **Requerimiento**                                                                                                                       | **Prioridad** |
-|--------|-----------------------------------------------------------------------------------------------------------------------------------------|---------------|
-| RF-51  | El administrador podrá crear una solicitud a los agentes indicando objetivo, contexto y formato esperado (reposición, cobranza o ruta). | Alta          |
-| RF-52  | El sistema deberá verificar que los campos obligatorios estén completos antes de ejecutar la solicitud.                                 | Alta          |
-| RF-53  | El coordinador deberá dividir la solicitud en subtareas y ejecutarlas en secuencia.                                                     | Alta          |
-| RF-54  | El agente investigador solo podrá leer datos de la base de datos y enviar al modelo un resumen, no tablas completas.                    | Alta          |
-| RF-55  | El analista y el generador deberán devolver un resultado estructurado (formato JSON) con la propuesta.                                  | Alta          |
-| RF-56  | El validador deberá comprobar la propuesta con las reglas de negocio (stock, crédito) y con los criterios configurados.                 | Alta          |
-| RF-57  | Si la validación falla, el sistema deberá registrar los motivos y reintentar hasta un máximo configurable (por defecto 2).              | Alta          |
-| RF-58  | El sistema deberá guardar el estado y la salida de cada etapa, vinculados a la solicitud correcta.                                      | Alta          |
-| RF-59  | El sistema deberá mostrar el resultado con sus limitaciones y permitir al administrador aprobar, pedir corrección o rechazar.           | Alta          |
-| RF-60  | Ningún agente podrá modificar datos del sistema sin la aprobación expresa del administrador.                                            | Alta          |
-| RF-61  | El sistema deberá registrar los errores y el consumo de tokens de cada solicitud.                                                       | Media         |
+*Los RF-51 a RF-61 pertenecían al Módulo 8 (agentes de IA), retirado en la versión 1.2.*
 
 # 8. Requerimientos no funcionales
 
 | **ID**                    | **Requerimiento**                                                                                                                                                                 | **Criterio verificable propuesto**                                                               |
 |---------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------|
 | **RNF-01 Seguridad**      | El acceso a cada función deberá estar restringido según el rol.                                                                                                                   | Un repartidor que intente abrir una función de administrador recibe un error de acceso denegado. |
-| **RNF-02 Privacidad**     | Se enviará al modelo de IA solo la información necesaria.                                                                                                                         | Los datos que van al modelo no incluyen contraseñas, claves ni datos personales innecesarios.    |
-| **RNF-03 Trazabilidad**   | Pedidos, pagos y solicitudes a agentes tendrán identificador e historial.                                                                                                         | Se puede consultar quién hizo cada cambio y cuándo.                                              |
-| **RNF-04 Mantenibilidad** | Código organizado por capas (modelo, vista, controlador) y con el módulo de agentes separado.                                                                                     | Se puede cambiar el modelo de IA modificando solo el módulo de agentes.                          |
+| **RNF-02 Privacidad**     | Cada usuario verá solo la información que necesita para su trabajo.                                                                                                               | El repartidor no ve contraseñas, claves ni el saldo o crédito de las tiendas.                    |
+| **RNF-03 Trazabilidad**   | Pedidos y pagos tendrán identificador e historial.                                                                                                                                | Se puede consultar quién hizo cada cambio y cuándo.                                              |
+| **RNF-04 Mantenibilidad** | Código organizado por capas (modelo, vista, controlador).                                                                                                                         | Se puede cambiar una capa sin reescribir las demás.                                              |
 | **RNF-05 Usabilidad**     | La app móvil tendrá pantallas pensadas para el celular y botones de tamaño cómodo. El panel web se adaptará a pantallas de computadora. Ambos mostrarán mensajes claros de error. | El repartidor completa una entrega en pocos toques.                                              |
 | **RNF-06 Compatibilidad** | La app móvil funcionará en teléfonos Android actuales y el panel web en navegadores actuales.                                                                                     | Pruebas correctas en el emulador de Android, en un teléfono real y en Chrome, Edge y Firefox.    |
-| **RNF-07 Robustez**       | Se manejarán fallos de la base de datos y de la API de IA.                                                                                                                        | Un fallo se registra y el sistema informa que la tarea no se completó.                           |
+| **RNF-07 Robustez**       | Se manejarán fallos de la base de datos y de la conexión.                                                                                                                         | Un fallo se registra y el sistema informa que la tarea no se completó.                           |
 | **RNF-08 Rendimiento**    | Las pantallas principales responderán con rapidez. Umbral propuesto: menos de 3 segundos con datos de prueba.                                                                     | Medición con Postman y con las aplicaciones durante las pruebas.                                 |
-| **RNF-09 Costo de IA**    | El consumo de tokens estará controlado.                                                                                                                                           | Cada solicitud registra sus tokens y respeta el límite de reintentos y de tamaño de entrada.     |
+
+*RNF-09 (costo de IA) fue retirado en la versión 1.2.*
 
 # 9. Reglas de negocio y restricciones
 
 - **RB-01:** no se puede despachar un pedido si no hay stock suficiente. El stock nunca puede quedar negativo.
 - **RB-02:** un pedido a crédito no puede superar el crédito disponible de la tienda.
 - **RB-03:** un abono no puede ser mayor que el saldo pendiente.
-- **RB-04:** solo el administrador puede crear usuarios, productos, tiendas, rutas y aprobar propuestas de agentes.
+- **RB-04:** solo el administrador puede crear usuarios, productos, tiendas y rutas.
 - **RB-05:** un producto con movimientos de inventario no se elimina, solo se desactiva.
 - **RB-06:** solo un pedido en estado pendiente puede cancelarse.
-- **RB-07:** los resultados de los agentes son propuestas generadas por IA y no se consideran verdaderos automáticamente.
-- **RB-08:** los agentes tienen una función delimitada y acceso de solo lectura a los datos.
-- **RB-09:** cualquier acción que cambie datos importantes a partir de una propuesta de IA requiere aprobación humana.
-- **RB-10:** el número de reintentos de los agentes tiene un límite configurable.
 - **RB-11:** el sistema no guarda contraseñas ni claves de API en texto plano.
 - **RB-12:** cuando faltan datos esenciales, el sistema pide aclaración o declara sus supuestos.
+
+*RB-07 a RB-10 (reglas de los agentes de IA) fueron retiradas en la versión 1.2.*
 
 # 10. Flujo general del proceso
 
@@ -400,63 +361,7 @@ Cada requerimiento describe algo que el sistema debe hacer y se puede comprobar 
 7. **Cobro:** se registra el pago al contado o se deja a crédito. Los abonos reducen el saldo.
 8. **Reportes:** el administrador consulta ventas, stock y cuentas por cobrar en el panel web.
 
-## 10.3. Flujo de los agentes de IA
-
-**Solicitud → Coordinador → Investigador → Analista y generador → Validador → Revisión del administrador → Resultado final**
-
-1. El administrador registra una solicitud en el panel web (por ejemplo: «qué debo reponer esta semana»).
-2. El sistema valida que los campos obligatorios estén completos.
-3. El coordinador crea la solicitud con un identificador y estado en ejecución.
-4. El investigador consulta la base de datos (solo lectura) y arma un resumen breve.
-5. El analista y el generador usan el modelo de IA para analizar el resumen y preparar la propuesta.
-6. El validador revisa la propuesta con las reglas de negocio. Si hay incumplimientos, el coordinador pide una corrección dentro del límite de reintentos.
-7. El sistema muestra la propuesta, sus limitaciones y el estado de validación.
-8. El administrador aprueba, pide corrección o rechaza. Solo si aprueba se aplica alguna acción.
-
-# 11. Agentes de IA y modelo de lenguaje
-
-## 11.1. Roles de los agentes y cómo se implementan
-
-Los roles vienen de la metodología DERCAS. Para gastar menos tokens, solo las partes que realmente necesitan lenguaje natural usan el modelo; las demás son código normal.
-
-| **Rol**                  | **Implementación**                                           | **¿Usa modelo?** | **Entrada → Salida**                             |
-|--------------------------|--------------------------------------------------------------|------------------|--------------------------------------------------|
-| **Coordinador**          | Código del backend (Node.js)                                 | No               | Solicitud validada → plan, estados y reintentos  |
-| **Investigador**         | Consultas SQL de solo lectura                                | No               | Tipo de solicitud → resumen de datos en JSON     |
-| **Analista y generador** | Una sola llamada al modelo, con dos pasos en el mismo prompt | Sí               | Resumen de datos → hallazgos y propuesta en JSON |
-| **Validador**            | Reglas de negocio en código (stock, crédito, formato)        | No               | Propuesta → criterios cumplidos e incumplidos    |
-| **Revisor humano**       | Administrador                                                | No               | Resultado → aprobar, corregir o rechazar         |
-
-Si en las pruebas se necesita más control, el analista y el generador pueden separarse en dos llamadas.
-
-## 11.2. Modelo elegido: Claude Haiku 5.5
-
-Se propone **Claude Haiku 5.5** (identificador claude-haiku-5-5) como modelo por defecto, porque es el modelo más económico de la familia Claude y las tareas del sistema son acotadas (resumir datos, detectar patrones, redactar propuestas cortas).
-
-| **Modelo**           | **Entrada (por millón de tokens)** | **Salida (por millón de tokens)** | **Uso en el proyecto**                         |
-|----------------------|------------------------------------|-----------------------------------|------------------------------------------------|
-| **Claude Haiku 5.5** | US\$ 0,10                          | US\$ 0,50                         | Modelo por defecto para todas las solicitudes. |
-| Claude Sonnet 5.5    | US\$ 2                             | US\$ 10                           | Solo si Haiku no alcanza en una tarea difícil. |
-| Claude Opus 5.5      | US\$ 4                             | US\$ 20                           | No se usa en este proyecto.                    |
-
-*Precios de la documentación de Anthropic al 05/11/2026; deben confirmarse antes de implementar. Los precios de Haiku 5.5 aplican a prompts de hasta 100.000 tokens: por encima de ese tamaño los precios se multiplican por cinco.*
-
-**Estimación de costo:** una solicitud típica con 3.000 tokens de entrada y 800 de salida cuesta unos US\$ 0,0007 con Haiku 5.5, es decir, menos de un centavo. Con Sonnet 5.5 costaría unos US\$ 0,014.
-
-## 11.3. Medidas para gastar menos tokens
-
-- Enviar al modelo un **resumen** (columnas necesarias y los primeros N registros), nunca tablas completas.
-- Mantener los prompts **cortos y fijos**, y pedir la respuesta en **JSON con campos limitados**.
-- Definir **max_tokens** para limitar el largo de la respuesta.
-- Usar **código en lugar de IA** para el investigador, el validador y el coordinador.
-- Limitar los **reintentos** (máximo 2 por defecto).
-- Reutilizar resultados de solicitudes idénticas y usar **caché de prompts** para las instrucciones fijas.
-- Mantener cada solicitud por debajo de los 100.000 tokens.
-- Registrar los tokens de cada solicitud para medir y ajustar.
-
-Las instrucciones completas para el agente de desarrollo y la definición de los agentes están en el archivo **AGENTES.md** que acompaña a este documento.
-
-# 12. Tecnologías y herramientas
+# 11. Tecnologías y herramientas
 
 | **Uso**                   | **Tecnología**                                                             | **Motivo**                                                             |
 |---------------------------|----------------------------------------------------------------------------|------------------------------------------------------------------------|
@@ -467,7 +372,6 @@ Las instrucciones completas para el agente de desarrollo y la definición de los
 | **Backend**               | Node.js con Express (patrón MVC)                                           | API REST sencilla que las dos interfaces consumen.                     |
 | **Seguridad**             | bcrypt (contraseñas) y JWT (sesión)                                        | Cifrado de contraseñas y control de roles.                             |
 | **Base de datos**         | MySQL                                                                      | Base de datos relacional para pedidos, stock y pagos.                  |
-| **Modelo de IA**          | API de Claude, modelo Claude Haiku 5.5                                     | Bajo costo por token.                                                  |
 | **Reportes en PDF**       | Generación de PDF en el backend o paquetes de PDF de Flutter (por definir) | Notas de entrega y reportes.                                           |
 | **Control de versiones**  | Git y GitHub                                                               | Historial y respaldo del código, con un repositorio por parte.         |
 | **Diseño y modelado**     | Figma, draw.io y MySQL Workbench                                           | Prototipos, diagramas y modelo de datos.                               |
@@ -476,7 +380,7 @@ Las instrucciones completas para el agente de desarrollo y la definición de los
 
 *La app móvil se probará en un emulador de Android y en un teléfono real; el panel web, en Chrome, Edge y Firefox.*
 
-# 13. Criterios de aceptación
+# 12. Criterios de aceptación
 
 | **ID**    | **Criterio de aceptación**                                                                                         | **Método de comprobación**                  |
 |-----------|--------------------------------------------------------------------------------------------------------------------|---------------------------------------------|
@@ -488,31 +392,28 @@ Las instrucciones completas para el agente de desarrollo y la definición de los
 | **CA-06** | Al confirmar una entrega, el estado cambia a entregado y queda registro.                                           | Revisar el historial de estados.            |
 | **CA-07** | Un abono reduce el saldo y un abono mayor al saldo se rechaza.                                                     | Prueba funcional.                           |
 | **CA-08** | Los reportes muestran datos que coinciden con los registrados.                                                     | Comparar con datos de prueba conocidos.     |
-| **CA-09** | Una solicitud a agentes incompleta no inicia y muestra qué falta.                                                  | Prueba con campos vacíos.                   |
-| **CA-10** | El validador informa criterios cumplidos e incumplidos y no deja pasar una propuesta con stock o crédito inválido. | Prueba con propuesta correcta y defectuosa. |
-| **CA-11** | Un fallo de la API de IA se registra y no se muestra como éxito.                                                   | Prueba simulando un error.                  |
-| **CA-12** | Ningún cambio de datos propuesto por un agente se aplica sin la aprobación del administrador.                      | Prueba de control de permisos.              |
 
-# 14. Datos, integraciones y seguridad
+*CA-09 a CA-12 (agentes de IA) fueron retirados en la versión 1.2.*
 
-## 14.1. Datos principales
+# 13. Datos, integraciones y seguridad
 
-Tablas previstas en la base de datos: **usuarios, categorías, productos, movimientos de inventario, lotes, clientes, rutas, asignaciones de ruta, pedidos, detalle de pedido, historial de estados, pagos, solicitudes de agente y resultados de agente**.
+## 13.1. Datos principales
 
-## 14.2. Integraciones
+Tablas previstas en la base de datos: **usuarios, categorías, productos, movimientos de inventario, lotes, clientes, rutas, asignaciones de ruta, pedidos, detalle de pedido, historial de estados y pagos**.
 
-La única integración externa es la API del modelo de IA, llamada desde el backend. El sistema deberá manejar fallos de conexión y no exponer la clave de acceso, que se guarda en una variable de entorno y nunca en el código ni en el repositorio.
+## 13.2. Integraciones
 
-## 14.3. Seguridad y protección de datos
+El sistema no depende de servicios externos: el panel web y la app móvil solo se comunican con el backend propio. Las claves y credenciales (base de datos, firma de tokens) se guardan en variables de entorno y nunca en el código ni en el repositorio.
+
+## 13.3. Seguridad y protección de datos
 
 - Contraseñas cifradas y sesión con token, guardado de forma segura en el teléfono.
-- La clave de la API de IA nunca se guarda en la app móvil ni en el panel web: solo en el backend.
+- Las claves solo viven en el backend; nunca en la app móvil ni en el panel web.
 - Permisos verificados en el backend para cada petición.
-- Mínimo de datos enviados al modelo de IA.
+- Cada rol ve solo los datos que necesita.
 - Datos de prueba anónimos.
-- Los textos escritos por usuarios que lleguen al modelo se tratan como datos, no como instrucciones que puedan cambiar las reglas del sistema.
 
-# 15. Pruebas y validación
+# 14. Pruebas y validación
 
 | **Prueba** | **Escenario**                                             | **Resultado esperado**                      |
 |------------|-----------------------------------------------------------|---------------------------------------------|
@@ -522,27 +423,22 @@ La única integración externa es la API del modelo de IA, llamada desde el back
 | **TP-04**  | Pedido a crédito que supera el límite.                    | Se rechaza.                                 |
 | **TP-05**  | Despacho y entrega de un pedido.                          | Stock descontado y estados actualizados.    |
 | **TP-06**  | Abono mayor al saldo.                                     | Se rechaza.                                 |
-| **TP-07**  | Solicitud a agentes sin objetivo.                         | El sistema pide completar la información.   |
-| **TP-08**  | El modelo devuelve una respuesta vacía o con error.       | Se registra el fallo y se informa.          |
-| **TP-09**  | La propuesta incumple una regla de negocio.               | El validador la marca y se pide corrección. |
-| **TP-10**  | Intento de aplicar una propuesta sin aprobación.          | La acción se bloquea.                       |
+
+*TP-07 a TP-10 (agentes de IA) fueron retiradas en la versión 1.2.*
 
 El prototipo se acepta cuando las pruebas de prioridad alta se completan satisfactoriamente y el facilitador revisa los resultados.
 
-# 16. Riesgos y mitigaciones
+# 15. Riesgos y mitigaciones
 
 | **Riesgo**                                             | **Mitigación propuesta**                                                                                               |
 |--------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
-| **Respuestas incorrectas o inventadas por la IA**      | El validador revisa con reglas en código y el administrador aprueba antes de aplicar.                                  |
-| **Costos de IA mayores a lo esperado**                 | Modelo económico, resúmenes pequeños, límite de reintentos y registro de tokens.                                       |
-| **Filtración de datos o claves**                       | Variables de entorno, mínimo de datos enviados y permisos por rol.                                                     |
+| **Filtración de datos o claves**                       | Variables de entorno, mínimo de datos por rol y permisos verificados en el backend.                                    |
 | **Stock incorrecto por errores de captura**            | Validaciones, historial de movimientos y ajustes con motivo.                                                           |
-| **Alcance demasiado grande para el tiempo**            | Construir primero el sistema sin agentes y agregar un solo caso de uso de IA.                                          |
+| **Alcance demasiado grande para el tiempo**            | Avanzar módulo por módulo y priorizar los requerimientos de prioridad alta.                                            |
 | **Mantener tres proyectos (backend, panel web y app)** | Toda la lógica y las validaciones viven en el backend. El panel web y la app solo muestran datos y envían solicitudes. |
 | **Curva de aprendizaje de Flutter y Dart**             | Empezar por login y una lista simple, reutilizar componentes y avanzar módulo por módulo.                              |
-| **Falla de la API de IA**                              | Manejo de errores; el sistema sigue funcionando sin los agentes.                                                       |
 
-# 17. Plan de trabajo por fases
+# 16. Plan de trabajo por fases
 
 | **Fase** | **Actividad**                                                                                                             | **Entregable**                                   |
 |----------|---------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------|
@@ -553,11 +449,10 @@ El prototipo se acepta cuando las pruebas de prioridad alta se completan satisfa
 | 5        | Desarrollar pedidos, despachos, rutas y cobros.                                                                           | Módulos 4, 5 y 6                                 |
 | 6        | Construir el panel web del administrador (productos, tiendas, pedidos, rutas, cobros y reportes) y conectarlo con la API. | AdminWeb funcional y módulo 7                    |
 | 7        | Construir la app Flutter del repartidor (login, ruta del día, entrega y cobro) y conectarla con la API.                   | App Flutter funcional                            |
-| 8        | Agregar el módulo de agentes con un solo caso de uso (reposición o cobranza).                                             | Módulo 8                                         |
-| 9        | Probar con Postman y hacer pruebas de aceptación.                                                                         | Registro de pruebas                              |
-| 10       | Documentar y presentar.                                                                                                   | Manual breve e informe final                     |
+| 8        | Probar con Postman y hacer pruebas de aceptación.                                                                         | Registro de pruebas                              |
+| 9        | Documentar y presentar.                                                                                                   | Manual breve e informe final                     |
 
-# 18. Entregables
+# 17. Entregables
 
 - Documento DERCAS aprobado.
 - Archivo AGENTES.md.
@@ -571,7 +466,7 @@ El prototipo se acepta cuando las pruebas de prioridad alta se completan satisfa
 - Manual breve de usuario y configuración.
 - Informe de limitaciones, riesgos y mejoras futuras.
 
-# 19. Aprobación del documento
+# 18. Aprobación del documento
 
 La aprobación de este documento confirma que los requerimientos y criterios de aceptación descritos son la base acordada para el desarrollo inicial. Cualquier cambio de alcance deberá registrarse y revisarse.
 
@@ -580,7 +475,7 @@ La aprobación de este documento confirma que los requerimientos y criterios de 
 | **Autor / responsable técnico** | Anthony Jossue Soledispa Soledispa |           |           |
 | **Revisor / docente**           | Ing. Alfonso Tomas Loor            |           |           |
 
-# 20. Glosario y referencias
+# 19. Glosario y referencias
 
 | **Término**                | **Definición**                                                                                                 |
 |----------------------------|----------------------------------------------------------------------------------------------------------------|
@@ -590,14 +485,11 @@ La aprobación de este documento confirma que los requerimientos y criterios de 
 | **API REST**               | Conjunto de direcciones del backend por las que el panel web y la app móvil piden o guardan datos.             |
 | **MVC**                    | Patrón que separa el Modelo (datos), la Vista (interfaz) y el Controlador (lógica).                            |
 | **JWT**                    | Token que identifica al usuario después de iniciar sesión.                                                     |
-| **Agente de IA**           | Componente que usa un modelo de IA, o código, para ejecutar una tarea delimitada.                              |
-| **Token**                  | Unidad en que se mide el texto que entra y sale de un modelo de IA; el costo depende de la cantidad de tokens. |
 | **Stock**                  | Cantidad de producto disponible en bodega.                                                                     |
 | **Criterio de aceptación** | Condición verificable que debe cumplirse para aceptar una función.                                             |
 
 **Referencias:**
 
-- National Institute of Standards and Technology (NIST). (2023). Artificial Intelligence Risk Management Framework (AI RMF 1.0). https://doi.org/10.6028/NIST.AI.100-1
-- LangChain. (s. f.). LangGraph documentation. https://docs.langchain.com/oss/python/langgraph/overview
-- UNESCO. (2023). Guidance for generative AI in education and research. https://unesdoc.unesco.org/ark:/48223/pf0000386693
-- Anthropic. (s. f.). Pricing. Claude Platform Docs. https://platform.claude.com/docs/en/about-claude/pricing
+- Flutter. (s. f.). Flutter documentation. https://docs.flutter.dev
+- Express. (s. f.). Express: framework web para Node.js. https://expressjs.com
+- MySQL. (s. f.). MySQL documentation. https://dev.mysql.com/doc/

@@ -1,6 +1,9 @@
 'use strict';
 // Servicio de pedidos (Modulo 4). No toca stock_actual ni crea movimientos (RF-13): el stock se descuenta al despachar (Modulo 5).
 // Orden de bloqueos: pedido (cambiarEstado) o productos en id ascendente -> cliente. El Modulo 5 sigue pedido -> productos -> cliente.
+// Modulo 6 (cobros): registrar o anular un pago bloquea pedido -> pago y NUNCA el cliente ni productos. crearPedido no
+// bloquea pedidos existentes ni pagos (el saldo se lee sin bloqueo, despues de bloquear al cliente), asi que entre
+// crearPedido y un abono no hay ninguna fila que uno tenga y el otro espere: no puede haber bloqueo cruzado.
 const { conTransaccion } = require('../config/db');
 const HttpError = require('../utils/HttpError');
 const { hoyNegocio } = require('../utils/fechas');
@@ -11,6 +14,8 @@ const PedidoEstado = require('../models/pedidoEstado.model');
 const Producto = require('../models/producto.model');
 const { obtenerStockVendible } = require('./inventario.service');
 const { obtenerEstadoCredito, validarCreditoParaPedido } = require('./clientes.service');
+const cobros = require('./cobros.service');
+const Pago = require('../models/pago.model');
 
 const TRANSICIONES = {
   pendiente: ['despachado', 'cancelado'],
@@ -48,12 +53,16 @@ async function obtenerDetalle(id, conexion) {
   if (!c) throw new HttpError(404, 'PEDIDO_NO_ENCONTRADO', 'Pedido no encontrado.');
   const lineas = await Pedido.lineasDe(id, conexion);
   const historial = await PedidoEstado.listarPorPedido(id, conexion);
+  // M6 (RF-40, RF-41): pagado, saldo, si admite abonos y todos los pagos del pedido (tambien los anulados).
+  const resumen = await cobros.resumenCobroPedido(c, conexion);
+  const pagos = await Pago.porPedido(id, conexion);
   return {
     id: c.id, numero: c.numero, cliente_id: c.cliente_id, cliente_nombre: c.cliente_nombre, cliente_estado: c.cliente_estado,
     tipo_pago: c.tipo_pago, estado: c.estado, total: c.total, observacion: c.observacion, fecha_pedido: c.fecha_pedido,
     cancelable: c.cancelable, creado_por: c.creado_por, creado_por_nombre: c.creado_por_nombre,
     creado_en: c.creado_en, actualizado_en: c.actualizado_en, lineas, historial,
     despachable: c.estado === 'pendiente',
+    cobro: { total: resumen.total, pagado: resumen.pagado, saldo: resumen.saldo, abonable: resumen.abonable, pagos },
     ruta_tienda: c.ruta_tienda_id === null ? null : { id: c.ruta_tienda_id, nombre: c.ruta_tienda_nombre },
     despacho: c.asignacion_id === null ? null : {
       asignacion_id: c.asignacion_id, ruta_id: c.asignacion_ruta_id, ruta_nombre: c.asignacion_ruta_nombre,

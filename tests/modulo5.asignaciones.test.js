@@ -101,6 +101,8 @@ describe('Modulo 5 B4: asignaciones', () => {
 
   after(async () => {
     try {
+      // M6: pagos antes que los pedidos (FK RESTRICT de pagos.pedido_id).
+      await bd.query('DELETE FROM pagos WHERE pedido_id IN (SELECT id FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?))', [`${MARCA}%`]);
       await bd.query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [`${MARCA}%`]);
       await bd.query('DELETE FROM asignaciones_ruta WHERE ruta_id IN (SELECT id FROM rutas WHERE nombre LIKE ?)', [`${MARCA}%`]);
       await bd.query('DELETE FROM clientes WHERE nombre LIKE ?', [`${MARCA}%`]);

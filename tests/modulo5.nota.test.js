@@ -118,6 +118,8 @@ describe('Modulo 5 B8: nota de entrega en PDF', () => {
       const prod = '(SELECT id FROM productos WHERE nombre LIKE ?)';
       await query(`DELETE FROM movimientos_inventario WHERE (referencia_tipo = 'pedido' AND referencia_id IN ${ped}) OR producto_id IN ${prod}`, [marca, marca]);
       await query(`DELETE FROM lotes WHERE producto_id IN ${prod}`, [marca]);
+      // M6: pagos antes que los pedidos (FK RESTRICT de pagos.pedido_id).
+      await query(`DELETE FROM pagos WHERE pedido_id IN ${ped}`, [marca]);
       await query(`DELETE FROM pedido_estados WHERE pedido_id IN ${ped}`, [marca]);
       await query(`DELETE FROM pedido_detalle WHERE pedido_id IN ${ped}`, [marca]);
       await query('DELETE FROM pedidos WHERE cliente_id IN (SELECT id FROM clientes WHERE nombre LIKE ?)', [marca]);
@@ -158,7 +160,9 @@ describe('Modulo 5 B8: nota de entrega en PDF', () => {
 
   test('P5-29 entregado: 200 y el servicio refleja la hora de entrega', async () => {
     const id = await despachado('contado');
-    await confirmarEntrega(repartidorId, id, null);
+    // M6: al contado se confirma con su cobro por el total (D2).
+    const { total } = (await query('SELECT total FROM pedidos WHERE id = ?', [id]))[0];
+    await confirmarEntrega(repartidorId, id, null, { monto: Number(total) });
     const r = await nota(id);
     assert.equal(r.estado, 200);
     assert.equal(r.buf.subarray(0, 4).toString('latin1'), '%PDF');
