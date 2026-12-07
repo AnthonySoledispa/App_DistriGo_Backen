@@ -22,13 +22,15 @@ solo tiene `SELECT, INSERT, UPDATE, DELETE` (lo crea el `00`) y no puede crear, 
 | 4 | `06_schema_modulo6.sql` | Modulo 6: tabla `pagos` y relleno del contado ya entregado |
 | 5 | `06b_ajustes_modulo6.sql` | `comprobante` y un solo contado valido por pedido (ALTER TABLE: con respaldo previo) |
 | 6 | `06c_comprobantes_archivo.sql` | Plan R2: tabla nueva `comprobantes_archivo` (no toca `pagos`) |
+| 7 | `07_dispositivos.sql` | Plan Firebase: tabla nueva `dispositivos` (token FCM por sesion; no toca `usuarios` ni `sesiones`) |
 
 Todos son idempotentes. CREATE/ALTER TABLE confirman solos (no se deshacen con ROLLBACK). Para deshacer el 06c existe
-`06c_revertir.sql`: borra la tabla solo si esta vacia; si tiene filas, no cambia nada y muestra un aviso.
+`06c_revertir.sql` (y para el 07, `07_revertir.sql`): borra la tabla solo si esta vacia; si tiene filas, no cambia nada y muestra un aviso.
 Ejemplo: `Get-Content -Raw .\database\06c_comprobantes_archivo.sql | & C:\xampp\mysql\bin\mysql.exe -u root`.
 
 `npm test` necesita la base con todos estos scripts aplicados: sin el 06c, la suite `tests/r2.esquema.test.js` falla con
-"Falta la tabla comprobantes_archivo: ejecute database/06c_comprobantes_archivo.sql" (las demas no dependen de el).
+"Falta la tabla comprobantes_archivo: ejecute database/06c_comprobantes_archivo.sql", y sin el 07, `tests/dispositivos.esquema.test.js`
+falla con "Falta la tabla dispositivos: ejecute database/07_dispositivos.sql" (las demas no dependen de ellos).
 
 ## Modulo 4: pedidos
 
@@ -239,6 +241,7 @@ avisos llegan en F-3). Plan gratuito Spark, sin tarjeta. **Apagadas por defecto*
 
 | Archivo | Que prueba | Puerto |
 |---|---|---|
+| `tests/dispositivos.esquema.test.js` | Tabla `dispositivos`: un token por sesion y un dueno por token, token en `ascii_bin`, CHECK del token, FK CASCADE (ROLLBACK al final). Requiere el 07 | sin servidor |
 | `tests/notificaciones.unit.test.js` | Variables `FIREBASE_*` (apagado, valida, errores sin filtrar la clave, prioridad del registro), token, textos sin montos, fechas vigentes, forma del mensaje a FCM, envio en modo registro y fallos que no lanzan | sin servidor ni BD |
 
 ## Limpieza de datos E2E (`npm run limpiar:e2e`)
