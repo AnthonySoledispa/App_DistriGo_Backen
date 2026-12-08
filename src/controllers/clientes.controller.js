@@ -47,6 +47,7 @@ async function crear(req, res) {
       direccion: datos.direccion,
       rutaId: datos.ruta_id ?? null,
       limiteCredito: datos.limite_credito,
+      plazoCreditoDias: datos.plazo_credito_dias ?? 0,
       creadoPor: req.usuario.id,
     });
   } catch (err) {

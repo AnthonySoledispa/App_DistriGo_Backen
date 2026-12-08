@@ -223,7 +223,7 @@ describe('Modulo 3: clientes (tiendas) y rutas', () => {
     assert.equal(c.estado, 'activo');
     assert.equal(c.creado_por, adminId);
     const claves = ['id', 'nombre', 'contacto', 'telefono', 'direccion', 'ruta_id', 'ruta_nombre', 'ruta_estado',
-      'limite_credito', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en'];
+      'limite_credito', 'plazo_credito_dias', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en'];
     assert.deepEqual(Object.keys(c), claves);
     assert.deepEqual(exito(await api('GET', `/clientes/${c.id}`), 200), c);
   });

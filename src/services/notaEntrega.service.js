@@ -4,6 +4,7 @@
 const env = require('../config/env');
 const HttpError = require('../utils/HttpError');
 const Pedido = require('../models/pedido.model');
+const { fechaNegocio: fechaNegocioISO, sumarDias } = require('../utils/fechas');
 
 const ETIQUETA_PAGO = { contado: 'Contado', credito: 'Crédito' };
 const ETIQUETA_ESTADO = { despachado: 'Despachado', entregado: 'Entregado' };
@@ -37,8 +38,20 @@ function fechaDesdeISO(iso) {
   return typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : null;
 }
 
+/**
+ * D7-7 B: 'dd/mm/aaaa' del ultimo dia para pagar, o null. Solo pedidos a credito con plazo > 0. Se cuenta desde el dia
+ * de la entrega (hora de Ecuador); si aun no se entrega, desde el dia previsto de entrega de la asignacion.
+ */
+function pagarHasta(e) {
+  const plazo = Number(e.plazo_credito_dias);
+  if (e.tipo_pago !== 'credito' || !Number.isInteger(plazo) || plazo <= 0) return null;
+  const base = e.entregado_en ? fechaNegocioISO(e.entregado_en instanceof Date ? e.entregado_en : new Date(e.entregado_en)) : e.fecha_entrega;
+  return typeof base === 'string' && /^\d{4}-\d{2}-\d{2}/.test(base) ? fechaDesdeISO(sumarDias(base.slice(0, 10), plazo)) : null;
+}
+
 /** Arma los datos de la nota a partir de la entrega y sus lineas (funcion pura, sin BD). */
 function armarDatos(e, lineas, negocio = env.negocioNombre) {
+  const limite = pagarHasta(e);
   return {
     negocio,
     nota_numero: Pedido.notaNumero(e.pedido_id),
@@ -46,6 +59,7 @@ function armarDatos(e, lineas, negocio = env.negocioNombre) {
     despachado_en: fechaHoraNegocio(e.despachado_en),
     entregado_en: fechaHoraNegocio(e.entregado_en),
     fecha_entrega: fechaDesdeISO(e.fecha_entrega),
+    ...(limite ? { pagar_hasta: limite } : {}),
     pedido: {
       id: e.pedido_id, numero: Pedido.formatearNumero(e.pedido_id),
       tipo_pago: ETIQUETA_PAGO[e.tipo_pago] ?? e.tipo_pago, estado: ETIQUETA_ESTADO[e.estado] ?? e.estado,

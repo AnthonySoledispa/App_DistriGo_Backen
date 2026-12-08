@@ -219,5 +219,5 @@ async function referenciaEntrega(pedidoId, conexion) {
 
 module.exports = {
   numero, crear, buscarPorId, bloquear, pagadoDePedido, porPedido, anular, listar, cobradoHoyPor,
-  cuentas, pedidosConSaldo, referenciaEntrega,
+  cuentas, pedidosConSaldo, referenciaEntrega, PAGADO_POR_PEDIDO,
 };

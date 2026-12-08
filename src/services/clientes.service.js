@@ -28,10 +28,10 @@ async function adjuntarCredito(entrada, conexion) {
   const resultado = lista.map((c) => {
     const { saldo_pendiente: saldo, credito_disponible: disponible, credito_excedido: excedido } =
       calcularCredito(c.limite_credito, saldos.get(c.id) ?? 0);
-    const { limite_credito: limite, estado, creado_por: creadoPor, creado_en: creadoEn, actualizado_en: actualizadoEn, ...cabecera } = c;
+    const { limite_credito: limite, plazo_credito_dias: plazo, estado, creado_por: creadoPor, creado_en: creadoEn, actualizado_en: actualizadoEn, ...cabecera } = c;
     // Se reconstruye en el orden del contrato de la API.
     return {
-      ...cabecera, limite_credito: limite, saldo_pendiente: saldo, credito_disponible: disponible, credito_excedido: excedido,
+      ...cabecera, limite_credito: limite, plazo_credito_dias: plazo, saldo_pendiente: saldo, credito_disponible: disponible, credito_excedido: excedido,
       estado, creado_por: creadoPor, creado_en: creadoEn, actualizado_en: actualizadoEn,
     };
   });

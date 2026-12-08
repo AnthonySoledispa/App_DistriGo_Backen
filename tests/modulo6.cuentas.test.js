@@ -24,7 +24,7 @@ const unico = (e) => `${MARCA} ${e} ${++contador}`;
 const hoy = () => hoyNegocio();
 
 const CLAVES_TIENDA = ['id', 'nombre', 'contacto', 'telefono', 'direccion', 'ruta_id', 'ruta_nombre', 'ruta_estado',
-  'limite_credito', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en'];
+  'limite_credito', 'plazo_credito_dias', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en'];
 const CLAVES_COMPRA = ['pedido_id', 'numero', 'fecha', 'estado', 'tipo_pago', 'total', 'saldo'];
 
 async function api(metodo, ruta, { token = tokenAdmin, cuerpo } = {}) {

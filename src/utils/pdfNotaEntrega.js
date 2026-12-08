@@ -93,6 +93,7 @@ function generarPdf(datos, { compress = true } = {}) {
       ]);
       bloque('ENTREGA', [
         ['Ruta', datos.ruta], ['Repartidor', datos.repartidor], ['Fecha de entrega', datos.fecha_entrega],
+        ...(datos.pagar_hasta ? [['Pagar hasta', datos.pagar_hasta]] : []),
       ]);
 
       // Tabla de lineas; la cabecera se repite en cada pagina.

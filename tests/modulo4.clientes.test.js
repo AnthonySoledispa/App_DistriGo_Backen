@@ -161,7 +161,7 @@ describe('Modulo 4 (T6): clientes con pedidos reales', () => {
   test('P4-25 /clientes y /clientes/:id muestran saldo real y la cancelacion lo libera', async () => {
     const cli = await nuevoCliente(100);
     const claves = ['id', 'nombre', 'contacto', 'telefono', 'direccion', 'ruta_id', 'ruta_nombre', 'ruta_estado',
-      'limite_credito', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en'];
+      'limite_credito', 'plazo_credito_dias', 'saldo_pendiente', 'credito_disponible', 'credito_excedido', 'estado', 'creado_por', 'creado_en', 'actualizado_en'];
     assert.equal((await exito(`/clientes/${cli}`)).saldo_pendiente, 0);
 
     await crear(cli, 'contado', 5); // no cuenta

@@ -6,12 +6,20 @@ const { normalizarTelefono } = require('./telefono');
 const { validarCampos } = I;
 // validarCampos ya existe en validacionesInventario (se reutiliza).
 const MAX_LIMITE = 99999999.99;
+const MAX_PLAZO_CREDITO = 90;
 
 function validarLimite(valor) {
   if (typeof valor !== 'number' || !Number.isFinite(valor)) return { error: 'El limite de credito debe ser un numero.' };
   if (valor < 0) return { error: 'El limite de credito no puede ser negativo.' };
   if (valor > MAX_LIMITE) return { error: 'El limite de credito no puede superar 99999999.99.' };
   if (Math.abs(valor * 100 - Math.round(valor * 100)) > 1e-6) return { error: 'El limite de credito admite como maximo 2 decimales.' };
+  return { valor };
+}
+
+/** Plazo de pago del credito en dias (D7-7 B): entero de 0 (sin plazo) a 90. */
+function validarPlazoCredito(valor) {
+  if (typeof valor !== 'number' || !Number.isInteger(valor)) return { error: 'El plazo de credito debe ser un numero entero de dias.' };
+  if (valor < 0 || valor > MAX_PLAZO_CREDITO) return { error: `El plazo de credito debe estar entre 0 y ${MAX_PLAZO_CREDITO} dias.` };
   return { valor };
 }
 
@@ -35,6 +43,7 @@ const validarCamposCliente = (cuerpo, { parcial }) => validarCampos(cuerpo, {
   direccion: (v) => I.texto(v, { min: 5, max: 255, etiqueta: 'La direccion' }),
   ruta_id: validarRutaId,
   limite_credito: validarLimite,
+  plazo_credito_dias: validarPlazoCredito,
 }, { parcial, requeridos: ['nombre', 'contacto', 'telefono', 'direccion', 'limite_credito'] });
 
 function filtrosRutas(q) {
@@ -64,4 +73,4 @@ function filtrosCompras(q) {
   return { filtros: f, errores };
 }
 
-module.exports = { validarCamposRuta, validarCamposCliente, filtrosRutas, filtrosClientes, filtrosCompras, validarLimite };
+module.exports = { validarCamposRuta, validarCamposCliente, filtrosRutas, filtrosClientes, filtrosCompras, validarLimite, validarPlazoCredito, MAX_PLAZO_CREDITO };

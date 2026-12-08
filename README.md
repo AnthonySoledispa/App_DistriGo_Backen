@@ -147,6 +147,45 @@ Requieren BD con los scripts 00 a 06b y `TEST_ADMIN_*` en `.env` (los repartidor
 
 P6-34 (regresion de los modulos 1 a 5) es `npm test` completo.
 
+## Reportes (Modulo 7)
+
+Requiere ejecutar `database/08_plazo_credito.sql` (columna `clientes.plazo_credito_dias`, 0 a 90 dias, por defecto 0 = sin plazo;
+`database/08_revertir.sql` la quita). Todo `/api/reportes` es solo de administrador (RNF-01): el repartidor recibe 403
+`ACCESO_DENEGADO` y sin sesion 401. Filtros invalidos: 400 `VALIDACION` con `errores` por campo (tambien en los PDF).
+
+| Metodo y ruta | Que devuelve |
+|---|---|
+| `GET /api/reportes/inicio` | RF-50, tarjetas del panel: `ventas_hoy {total, pedidos}`, `pedidos {pendientes, despachados}`, `stock_bajo {cantidad, criticos[5]}`, `por_cobrar {total, exigible, vencido, tiendas}` |
+| `GET /api/reportes/ventas?agrupar=tienda\|producto\|ruta&desde=&hasta=&ruta_id=&cliente_id=&categoria_id=` | RF-45, `{filtros, items, totales}`. `agrupar` es obligatorio; `categoria_id` solo con `agrupar=producto` |
+| `GET /api/reportes/mas-vendidos?desde=&hasta=&limite=5..50&criterio=monto\|cantidad` | RF-48, top 10 por monto por defecto |
+| `GET /api/reportes/stock?categoria_id=&estado=activo\|inactivo\|todos&solo_bajo=&buscar=` | RF-46, estado `agotado`/`bajo`/`normal`, valor a precio de venta y lote mas proximo a vencer |
+| `GET /api/reportes/cuentas-por-cobrar?ruta_id=&buscar=` | RF-47, lo de `/cuentas-por-cobrar` (misma formula de saldo) mas vencimiento y antiguedad en tramos |
+| `GET /api/reportes/<ventas\|mas-vendidos\|stock\|cuentas-por-cobrar>/pdf?<mismos filtros>` | RF-49, `application/pdf` con `Content-Disposition: attachment` y `Cache-Control: no-store` |
+
+Reglas:
+- **Que cuenta como venta (D7-1):** pedidos `entregado`, en el dia de su entrega en hora de Ecuador (`entregado_en` esta en UTC;
+  el dia empieza a las 05:00 UTC). Pendientes, despachados y cancelados no cuentan. Las ventas usan el precio congelado del pedido.
+- **Ruta de la venta (D7-2):** la de la asignacion con la que se despacho; los pedidos sin asignacion (datos antiguos) van a "Sin ruta".
+- **Montos (D7-3):** total, contado, credito y numero de pedidos. Lo cobrado va en cuentas por cobrar. Los totales se suman en centavos.
+- **Rango (D7-5):** por defecto del dia 1 del mes actual a hoy; `desde <= hasta`, sin fechas futuras y maximo 366 dias.
+- **Plazo de credito (D7-7 B):** `plazo_credito_dias` se envia al crear (`POST /clientes`) y editar (`PUT /clientes/:id`) una tienda y sale en su
+  ficha. Fecha limite de un pedido a credito entregado = dia de entrega + plazo. En `/reportes/cuentas-por-cobrar`, cada tienda trae
+  `saldo_vencido`, `dias_vencido_max`, `antiguedad` y `pedidos` (con `fecha_limite` y `dias_vencido`), y la respuesta trae `antiguedad`
+  global en los tramos `sin_plazo`, `al_dia`, `de_1_a_15`, `de_16_a_30` y `mas_de_30`. La nota de entrega (PDF y datos) trae
+  "Pagar hasta: dd/mm/aaaa" solo en pedidos a credito con plazo > 0. No bloquea pedidos nuevos: eso sigue siendo el limite de credito.
+- **PDF:** se genera en el backend con `pdfkit` (cabecera con filtros, quien y cuando lo genero, tabla con encabezado repetido, fila de
+  totales y "Pagina i de n"). Nombre: `reporte-ventas-tienda-2026-12-01_2026-12-07.pdf`.
+
+### Pruebas del Modulo 7
+
+Requieren BD con los scripts 00 a 08 y `TEST_ADMIN_*` en `.env`. Los datos de prueba llevan la marca `T<ejecucion>` y se borran al final.
+
+| Archivo | Que prueba | Puerto |
+|---|---|---|
+| `tests/modulo7.unit.test.js` | Filtros, totales en centavos, estado del stock, vencimiento, plazo de la tienda, "Pagar hasta" y PDF multipagina | sin servidor |
+| `tests/modulo7.esquema.test.js` | Columna `plazo_credito_dias`, su CHECK 0 a 90 y el valor por defecto (transaccion con ROLLBACK, sin DDL) | sin servidor |
+| `tests/modulo7.reportes.test.js` | CA-08 con datos conocidos: ventas por tienda, ruta y producto, mas vendidos, stock, cuentas por cobrar, bordes de medianoche, ruta de la asignacion, precio congelado, permisos, filtros, PDF e inicio | 3140 |
+
 ## Archivo del comprobante (Cloudflare R2 o almacenamiento local S3)
 
 Plan en `Planes/r2-comprobantes.md` (fases R2-1 a R2-6 hechas): backend, tabla `comprobantes_archivo` (script `06c`, ver
